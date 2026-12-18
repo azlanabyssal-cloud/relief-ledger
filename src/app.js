@@ -34,7 +34,7 @@ if (!(await be.snapshot()).lots.length) await seed(false);
 
 async function state() {
   const s = await be.snapshot();
-  return { engine: be.name, ...s, audit: await be.audit(), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', ...s, audit: await be.audit(), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
 }
 
 async function planNow() {

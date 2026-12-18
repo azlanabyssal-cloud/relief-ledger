@@ -85,7 +85,7 @@
     <div class="log" id="log"><div class="mute">No claims yet.</div></div>
   </section>
 
-  <section class="full">
+  <section class="full" id="stressPanel">
     <h2>Concurrency test</h2>
     <div class="mute" style="font-size:13px">Many volunteers claim one unit from the same collection point for the same shelter at the same moment. The ledger must grant exactly the units that exist, no more.</div>
     <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Run test</button></div>
@@ -152,6 +152,7 @@ async function refresh() {
   if (busy) return; busy = true;
   try {
     S = await api('state');
+    $('#stressPanel').hidden = !!S.publicDemo;
     const a = S.audit;
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (no true concurrency)';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
