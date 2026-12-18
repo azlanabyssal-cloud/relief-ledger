@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kambali: every blanket, counted once</title>
+<style>
+  :root { --bg:#0b1b2b; --panel:#12283d; --line:#23415c; --ink:#e8f1f8; --mute:#8fa8bd; --ok:#4cd9a0; --warn:#ffb454; --bad:#ff6b6b; --acc:#6cb8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:22px 28px 10px; display:flex; flex-wrap:wrap; gap:14px; align-items:baseline; justify-content:space-between; }
+  h1 { margin:0; font-size:26px; letter-spacing:.2px; } h1 small { display:block; font-size:14px; font-weight:400; color:var(--mute); margin-top:2px; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  main { display:grid; gap:16px; padding:10px 28px 40px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+  h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:1.2px; color:var(--mute); font-weight:600; }
+  .audit { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:18px; align-items:center; }
+  .audit .state { font-weight:700; font-size:18px; } .audit .ok { color:var(--ok); } .audit .bad { color:var(--bad); }
+  .num { font-variant-numeric:tabular-nums; }
+  .row { display:flex; justify-content:space-between; gap:10px; padding:7px 0; border-top:1px solid var(--line); } .row:first-of-type { border-top:0; }
+  .bar { height:8px; border-radius:6px; background:#0d2033; overflow:hidden; display:flex; margin-top:5px; }
+  .bar i { display:block; height:100%; } .b-del { background:var(--ok); } .b-clm { background:var(--acc); }
+  button { background:#1b3a58; color:var(--ink); border:1px solid #2f5b85; border-radius:9px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover { background:#244a70; } button.go { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:700; } button.warn { border-color:var(--warn); color:var(--warn); }
+  button:disabled { opacity:.5; cursor:default; }
+  .mute { color:var(--mute); } .good { color:var(--ok); } .badc { color:var(--bad); }
+  .moves .m { display:grid; grid-template-columns:1fr auto; gap:8px; padding:7px 0; border-top:1px solid var(--line); } .moves .m:first-child { border-top:0; }
+  .claimrow { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--line); font-size:14px; }
+  .big { font-size:30px; font-weight:800; } input[type=number] { width:80px; background:#0d2033; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  footer { padding:0 28px 30px; color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kambali <small>Every blanket, counted once. A ledger and planner for winter donation drives.</small></h1>
+  <span class="badge" id="engine">starting…</span>
+</header>
+<main>
+  <section class="audit">
+    <div><h2 style="margin:0">Stock check</h2><div class="state" id="auditState">…</div></div>
+    <div class="num mute" id="auditNums"></div>
+    <div style="margin-left:auto" class="actions"><button id="reset">Reset demo</button></div>
+  </section>
+
+  <section>
+    <h2>Collection points</h2>
+    <div id="lots"></div>
+  </section>
+
+  <section>
+    <h2>Shelter requests</h2>
+    <div id="needs"></div>
+    <div class="actions">
+      <select id="needPick" style="background:#0d2033;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px"></select>
+      <input type="number" id="needQty" value="10" min="0">
+      <button id="changeNeed" class="warn">Shelter changes its request</button>
+    </div>
+    <div class="mute" id="needMsg" style="margin-top:6px;font-size:13px"></div>
+  </section>
+
+  <section>
+    <h2>Plan the drive</h2>
+    <div class="mute" style="font-size:13px;margin-bottom:8px">Exact minimum-cost plan: most priority-weighted need met, then least distance.</div>
+    <button class="go" id="plan">Plan it</button>
+    <div class="moves" id="moves" style="margin-top:10px"></div>
+    <div id="planNote" class="mute" style="font-size:13px;margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Claims in flight</h2>
+    <div id="claims" class="mute">None yet.</div>
+  </section>
+
+  <section>
+    <h2>The race that breaks most trackers</h2>
+    <div class="mute" style="font-size:13px">Volunteers all tap "take 1 blanket" from the same point for the same shelter in the same instant.</div>
+    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500"><button class="go" id="stress">Race them</button></div>
+    <div id="stressOut" style="margin-top:12px"></div>
+  </section>
+</main>
+<footer>Synthetic demo data. Points and shelters are invented; the counting and planning rules are the real ones. Tools used: Claude Code (see README).</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const api = (p, body) => fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+let S = null, lastPlan = null;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function refresh() {
+  S = await api('state');
+  $('#engine').textContent = 'engine: ' + S.engine;
+  const a = S.audit;
+  $('#auditState').innerHTML = a.ok ? '<span class="ok">Every unit accounted for</span>' : '<span class="bad">Mismatch: ' + esc(a.problems.join('; ')) + '</span>';
+  $('#auditNums').innerHTML = `<span class="num">${a.available}</span> on shelves + <span class="num">${a.claimed}</span> being carried + <span class="num">${a.delivered}</span> delivered = <span class="num">${a.available + a.claimed + a.delivered}</span> of <span class="num">${a.lotTotal}</span> donated`;
+  $('#lots').innerHTML = S.lots.map((l) => `<div class="row"><div><b>${esc(l.point)}</b><div class="mute">${esc(l.type)}s</div></div><div class="num"><b>${l.available}</b> <span class="mute">of ${l.total}</span></div></div>`).join('');
+  $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div><b>${esc(n.shelter)}</b><div class="mute">${esc(n.type)}s</div></div><div class="num"><b>${n.delivered}</b> delivered · ${n.claimed} on the way · asked ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
+  const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+  const open = S.claims.filter((c) => c.state === 'claimed');
+  $('#claims').innerHTML = open.length ? open.slice(0, 12).map((c) => `<div class="claimrow"><span>${esc(c.volunteer)} · ${c.qty} × ${esc(S.lots.find((l) => l.id === c.lotId)?.point || c.lotId)} → ${esc(S.needs.find((n) => n.id === c.needId)?.shelter || c.needId)}</span><span><button data-d="${c.id}">Delivered</button> <button data-r="${c.id}">Drop out</button></span></div>`).join('') + (open.length > 12 ? `<div class="mute">+ ${open.length - 12} more</div>` : '') : 'None yet.';
+}
+
+$('#plan').onclick = async () => {
+  const r = await api('plan'); lastPlan = r.plan;
+  const name = (id, key, list) => (S[list].find((x) => x.id === id) || {})[key] || id;
+  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="m"><div><b>${m.qty}</b> ${esc(m.type)}s: ${esc(name(m.lot, 'point', 'lots'))} → ${esc(name(m.need, 'shelter', 'needs'))} <span class="mute">${m.km.toFixed(1)} km</span></div><div><button data-m="${i}">Claim</button></div></div>`).join('') : '<div class="mute">Nothing to move.</div>';
+  const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)).toFixed(1) : '0.0';
+  $('#planNote').innerHTML = `Total <b class="num">${Math.round(r.plan.unitKm)}</b> unit-km vs <span class="num">${Math.round(r.greedy.unitKm)}</span> for nearest-first (${saved}% less). Weighted need left unmet: <b class="num">${r.plan.unmetWeighted}</b>.`;
+};
+document.addEventListener('click', async (e) => {
+  const t = e.target;
+  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: 'you', lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + r.reason; await refresh(); }
+  if (t.dataset.d) { await api('deliver', { claim: t.dataset.d }); await refresh(); }
+  if (t.dataset.r) { await api('release', { claim: t.dataset.r }); await refresh(); }
+});
+$('#changeNeed').onclick = async () => {
+  const r = await api('need', { need: $('#needPick').value, asked: +$('#needQty').value });
+  $('#needMsg').textContent = r.ok ? (r.surplus ? `Applied ${r.applied}. ${r.surplus} units are already on the road, so they stay committed; re-plan to send the surplus elsewhere.` : `Request is now ${r.applied}.`) : r.reason;
+  await refresh();
+};
+$('#stress').onclick = async () => {
+  const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Racing…';
+  const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
+  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} won, ${r.refused} refused</div><div class="mute">${r.volunteers} volunteers, one instant, ${r.ms} ms. ${r.audit.ok ? 'Stock still adds up exactly.' : 'STOCK MISMATCH'}</div>`;
+  b.disabled = false; await refresh();
+};
+$('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; await refresh(); };
+refresh();
+</script>
+</body>
+</html>

@@ -80,3 +80,21 @@ export async function audit(db) {
   for (const v of items) if (v.pk.startsWith('need#') && (open.get(v.id) || 0) !== v.claimed) problems.push(`${v.pk} claims do not add up`);
   return { ok: problems.length === 0, problems, ...s };
 }
+
+export async function changeNeed(db, needId, newAsked) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const n = await get(db, `need#${needId}`); if (!n) return { ok: false, reason: 'unknown need' };
+    const committed = n.claimed + n.delivered, applied = Math.max(newAsked, committed);
+    try {
+      await db.doc.send(new TransactWriteCommand({ TransactItems: [{ Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET asked = :a, remaining = :r, v = v + :one', ConditionExpression: 'v = :v', ExpressionAttributeValues: { ':a': applied, ':r': applied - committed, ':v': n.v, ':one': 1 } } }] }));
+      return { ok: true, applied, surplus: Math.max(0, committed - newAsked) };
+    } catch (e) { if (!isCancel(e)) throw e; }
+  }
+  return { ok: false, reason: 'too much contention, try again' };
+}
+
+export async function snapshot(db) {
+  const items = []; let key;
+  do { const r = await db.doc.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
+  return items;
+}
