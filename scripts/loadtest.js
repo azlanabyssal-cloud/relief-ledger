@@ -3,7 +3,18 @@
 // In-flight cap INFLIGHT (default 200). Pass condition every round: units granted == units that exist for that claim (50), 0 oversold, audit clean.
 const base = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const rounds = Number(process.argv[3] || 5);
-const post = (p, b) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json());
+// A 429 is the platform's throttle: the request never reached the ledger, so it is safe to send again
+// (backoff with jitter, as the web page does). Throttles are counted and reported, not hidden.
+let throttled = 0;
+async function post(p, b) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) });
+    if (r.status === 429 && i < 40) { throttled++; await new Promise((s) => setTimeout(s, Math.random() * 100 * 2 ** Math.min(i, 5))); continue; }
+    const out = await r.json();
+    if (r.status !== 200) { out.ok = false; out.httpStatus = r.status; }
+    return out;
+  }
+}
 // A laptop cannot open 1,000 sockets at the exact same instant (the OS resets them), so at most INFLIGHT
 // requests are in flight at once; the rest start the moment a slot frees. 200 simultaneous requests all
 // racing for the same item is still far past any real donation drive.
@@ -38,5 +49,5 @@ for (const volunteers of [100, 200, 500, 1000]) {
 }
 console.table(rows);
 const total = rows.reduce((s, r) => s + r.volunteers, 0);
-console.log(`${total.toLocaleString()} claim requests over ${rows.length} rounds against ${base}. Rounds failed: ${failures}. Oversold units: ${rows.reduce((s, r) => s + r.oversold, 0)}.`);
+console.log(`${total.toLocaleString()} claim requests over ${rows.length} rounds against ${base}. Rounds failed: ${failures}. Oversold units: ${rows.reduce((s, r) => s + r.oversold, 0)}. Throttled (429) and retried: ${throttled.toLocaleString()}.`);
 process.exit(failures ? 1 : 0);

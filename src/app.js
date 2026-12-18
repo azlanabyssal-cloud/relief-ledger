@@ -9,7 +9,6 @@ import { verify } from './auth.js';
 export const be = await open();
 console.log(`Relief Ledger backend: ${be.name}`);
 const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
-let seq = 0;
 
 // Demo data (synthetic). Priority and location are fixed facts about each shelter, so they live here,
 // not in the database: a server restart against existing data must still know them.
@@ -22,7 +21,6 @@ async function seed(reset = true) {
   if (reset) await be.reset();
   for (const [id, pt, type, q] of LOTS) await be.addLot(id, pt, type, q);
   for (const [id, who, type, q] of NEEDS) await be.addNeed(id, who, type, q);
-  seq = 0;
 }
 
 // Booting never wipes data: seed only when the table is empty. Reset is an explicit button.
@@ -86,7 +84,7 @@ async function route(method, pathname, b = {}, authHeader) {
     if ((pathname === '/api/deliver' || pathname === '/api/release') && !isId(b.claim)) return bad('claim id required');
     if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need) && (b.from === undefined || isId(b.from)))) return bad('claim and need ids required');
     if (pathname === '/api/need' && !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000)) return bad('need id and asked (whole number >= 0) required');
-    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
+    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
     if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));
@@ -95,7 +93,7 @@ async function route(method, pathname, b = {}, authHeader) {
     if (pathname === '/api/stress') {
       // N volunteers all try to take 1 unit of the same lot for the same shelter at the same instant.
       const n = Math.max(1, Math.min(Math.floor(Number(b.volunteers)) || 200, 500));
-      const t0 = Date.now(), run = Date.now();
+      const t0 = Date.now(), run = randomUUID();
       const rs = await Promise.all(Array.from({ length: n }, (_, i) => be.claim(`s${run}-${i}`, `volunteer-${i + 1}`, b.lot || 'L1', b.need || 'N1', 1)));
       return json(200, { engine: be.name, volunteers: n, won: rs.filter((r) => r.ok).length, refused: rs.filter((r) => !r.ok).length, ms: Date.now() - t0, audit: await be.audit() });
     }

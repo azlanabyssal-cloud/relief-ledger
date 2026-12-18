@@ -12,8 +12,14 @@ Parameters:
       Cognito or a signing front end exists; a browser cannot call an AWS_IAM URL by itself).
   MaxConcurrency:
     Type: Number
-    Default: 25
-    Description: Hard cap on simultaneous executions. This is the throttle and the cost ceiling (Function URLs have no usage plans).
+    Default: 0
+    Description: >
+      Reserved concurrency for the app (the throttle and cost ceiling). 0 = reserve nothing. A new AWS account has a
+      total limit of 10, which cannot be reserved from and is itself the cap.
+
+Conditions:
+  HasCap: !Not [!Equals [!Ref MaxConcurrency, 0]]
+  PublicUrl: !Equals [!Ref UrlAuth, NONE]
 
 Globals:
   Function:
@@ -42,7 +48,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/lambda.handler
-      ReservedConcurrentExecutions: !Ref MaxConcurrency
+      ReservedConcurrentExecutions: !If [HasCap, !Ref MaxConcurrency, !Ref 'AWS::NoValue']
       Policies:
         - Version: '2012-10-17'
           Statement:   # least privilege: only the actions the ledger uses, on this one table
@@ -51,6 +57,25 @@ Resources:
               Resource: !GetAtt Table.Arn
       FunctionUrlConfig:
         AuthType: !Ref UrlAuth
+
+  # A public Function URL needs BOTH permissions. The second one only allows calls that come through the URL.
+  PublicUrlPermission:
+    Type: AWS::Lambda::Permission
+    Condition: PublicUrl
+    Properties:
+      FunctionName: !GetAtt AppFunction.Arn
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  PublicInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: PublicUrl
+    Properties:
+      FunctionName: !GetAtt AppFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
 
   AppLogs:
     Type: AWS::Logs::LogGroup
@@ -63,7 +88,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/audit-job.handler
-      ReservedConcurrentExecutions: 1
+      ReservedConcurrentExecutions: !If [HasCap, 1, !Ref 'AWS::NoValue']
       Policies:
         - Version: '2012-10-17'
           Statement:
