@@ -61,10 +61,13 @@ export function release(store, claimId) {
 // A shelter cut its request, so a volunteer already carrying units can be sent to another shelter that
 // still needs that item. One transaction: the claim moves, the old shelter frees the units, the new one
 // takes them only if it still wants that many right now.
-export function reassign(store, claimId, newNeedId) {
+export function reassign(store, claimId, newNeedId, from) {
   const c = store.get(claimKey(claimId)), n2 = store.get(needKey(newNeedId));
   if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
   if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  // Optimistic check: the caller says which shelter it SAW the claim going to. If someone else redirected it
+  // first, refuse and tell the truth instead of silently overwriting their decision.
+  if (from !== undefined && c.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${c.needId}` };
   if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
   const n1 = store.get(needKey(c.needId));
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };

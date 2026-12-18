@@ -97,3 +97,15 @@ test('race: redirecting a claim while it is delivered or released keeps every sh
     assert.ok(a.ok, `round ${round}: ${a.problems.join('; ')}`);
   }
 });
+
+test('race: two coordinators redirect the same claim from the same shelter; exactly one wins, the other is told it is stale', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  for (let round = 0; round < 40; round++) {
+    await createTable(db);
+    await addLot(db, 'L1', 'P', 'blanket', 20); for (const n of ['N1', 'N2', 'N3']) await addNeed(db, n, n, 'blanket', 10);
+    await claim(db, 'c', 'v', 'L1', 'N1', 4);
+    const [a, b] = await Promise.all([reassign(db, 'c', 'N2', 'N1'), reassign(db, 'c', 'N3', 'N1')]);
+    assert.equal([a, b].filter((r) => r.ok).length, 1, `round ${round}: exactly one redirect wins`);
+    const loser = a.ok ? b : a; assert.equal(loser.stale, true, `round ${round}: loser is told the claim moved`);
+    const au = await audit(db); assert.ok(au.ok, `round ${round}: ${au.problems.join('; ')}`);
+  }
+});

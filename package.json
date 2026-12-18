@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/ledger.test.js test/planner.test.js test/ddb-race.test.js test/api.test.js test/planner-exhaustive.test.js",
+    "test": "node --test test/ledger.test.js test/planner.test.js test/ddb-race.test.js test/api.test.js test/planner-exhaustive.test.js test/auth.test.js",
     "eval": "node scripts/simulate.js"
   },
   "dependencies": {

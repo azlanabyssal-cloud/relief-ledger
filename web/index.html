@@ -114,7 +114,7 @@ async function api(p, body) {
   const retry = !body || p === 'claim';
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+      const r = await fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json', ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, body: JSON.stringify(body) } : {});
       if (retry && [429, 502, 503, 504].includes(r.status) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
       return await r.json();
     } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'network error: try again' }; await sleep(Math.random() * 100 * 2 ** i); }

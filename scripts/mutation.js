@@ -10,7 +10,10 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const M = [
   ['claim ignores lot stock', 'check: (l) => l && l.available >= qty', 'check: (l) => !!l', 'ledger.js'],
   ['claim ignores shelter need', 'check: (n) => n && n.asked - n.claimed - n.delivered >= qty, apply: (n) => ({ ...n, claimed: n.claimed + qty', 'check: (n) => !!n, apply: (n) => ({ ...n, claimed: n.claimed + qty', 'ledger.js'],
-  ['claim allows a reused claim id', 'check: (c) => c === undefined', 'check: (c) => true', 'ledger.js'],
+  // (The transaction-level 'id not already used' check is unreachable in this engine: the early idempotency check
+  // answers first, and the engine is single-threaded. On DynamoDB the same guard is attribute_not_exists, tested in ddb-race.)
+  ['claim treats a reused id with different details as a retry', 'return sameClaim(prior, volunteer, lotId, needId, qty) ?', 'return true ?', 'ledger.js'],
+  ['reassign ignores that the claim already moved', "if (from !== undefined && c.needId !== from) return", 'if (false) return', 'ledger.js'],
   ['claim skips the item-type check', 'if (lot.type !== need.type) return', 'if (false) return', 'ledger.js'],
   ['claim accepts zero or fractional quantity', "if (!(qty > 0) || !Number.isInteger(qty)) return", 'if (false) return', 'ledger.js'],
   ['claim takes stock the wrong way', 'available: l.available - qty, v: l.v + 1 }) },\n    { key: needKey(needId)', 'available: l.available + qty, v: l.v + 1 }) },\n    { key: needKey(needId)', 'ledger.js'],

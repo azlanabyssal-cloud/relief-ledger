@@ -139,10 +139,11 @@ export async function snapshot(db) {
   return items;
 }
 
-export async function reassign(db, claimId, newNeedId) {
+export async function reassign(db, claimId, newNeedId, from) {
   const c = await get(db, `claim#${claimId}`), n2 = await get(db, `need#${newNeedId}`);
   if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
   if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  if (from !== undefined && c.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${c.needId}` };
   if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
   const n1 = await get(db, `need#${c.needId}`);
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
@@ -153,7 +154,12 @@ export async function reassign(db, claimId, newNeedId) {
       { Update: { TableName: db.table, Key: { pk: `need#${newNeedId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
     ]);
     return { ok: true };
-  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'that shelter no longer needs that many' }; throw e; }
+  } catch (e) {
+    if (!isCancel(e)) throw e;
+    const now = await get(db, `claim#${claimId}`);      // lost a race: say whether the claim moved or the shelter filled up
+    if (from !== undefined && now && now.state === 'claimed' && now.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${now.needId}` };
+    return { ok: false, reason: 'that shelter no longer needs that many' };
+  }
 }
 
 // Demo reset on a real AWS table: delete every item but keep the table (never drop a real table).

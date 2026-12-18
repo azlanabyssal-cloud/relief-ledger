@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { open, KM } from './backend.js';
 import { plan, greedy } from './planner.js';
+import { verify } from './auth.js';
 
 export const be = await open();
 console.log(`Relief Ledger backend: ${be.name}`);
@@ -48,9 +49,33 @@ const isId = (x) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(x);
 const isQty = (x) => Number.isInteger(x) && x > 0 && x <= 1_000_000;
 const isName = (x) => x === undefined || (typeof x === 'string' && x.length >= 1 && x.length <= 40);
 
-export async function handle(method, pathname, b = {}) {
+const DRIVE = process.env.DRIVE_ID || 'kurnool-2026';
+const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress']);
+
+// Permission rules (only when AUTH_SECRET is set). Reading the page, the state and the plan is public.
+// Writing needs a valid token for THIS drive. Volunteers claim in their own name (the name comes from the token,
+// never from the request body) and may deliver, release or redirect only their own claims. Coordinators may do
+// everything, including changing a shelter's request, sweeping, resetting and stress-testing.
+async function authorize(method, pathname, b, header) {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || method !== 'POST') return { ok: true };
+  const who = verify(header, secret);
+  if (!who.ok) return { ok: false, code: 401, error: 'sign in required' };
+  if (who.drive !== DRIVE) return { ok: false, code: 403, error: 'this token is for another drive' };
+  if (COORD_ONLY.has(pathname) && who.role !== 'coordinator') return { ok: false, code: 403, error: 'coordinators only' };
+  if (['/api/deliver', '/api/release', '/api/reassign'].includes(pathname) && who.role !== 'coordinator' && isId(b.claim)) {
+    const c = (await be.snapshot()).claims.find((x) => x.id === b.claim);
+    if (c && c.volunteer !== who.sub) return { ok: false, code: 403, error: 'not your claim' };
+  }
+  return { ok: true, who };
+}
+
+export async function handle(method, pathname, b = {}, authHeader) {
   try {
     if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('body must be a JSON object');
+    const az = await authorize(method, pathname, b, authHeader);
+    if (!az.ok) return json(az.code, { ok: false, error: az.error });
+    if (az.who && pathname === '/api/claim') b = { ...b, volunteer: az.who.sub };   // identity comes from the token
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
@@ -58,13 +83,13 @@ export async function handle(method, pathname, b = {}) {
     if (pathname === '/api/seed') { await seed(); return json(200, await state()); }
     if (pathname === '/api/claim' && !((b.id === undefined || isId(b.id)) && isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))) return bad('claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters');
     if ((pathname === '/api/deliver' || pathname === '/api/release') && !isId(b.claim)) return bad('claim id required');
-    if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need))) return bad('claim and need ids required');
+    if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need) && (b.from === undefined || isId(b.from)))) return bad('claim and need ids required');
     if (pathname === '/api/need' && !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000)) return bad('need id and asked (whole number >= 0) required');
     if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
     if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));
-    if (pathname === '/api/reassign') return json(200, await be.reassign(b.claim, b.need));
+    if (pathname === '/api/reassign') return json(200, await be.reassign(b.claim, b.need, b.from));
     if (pathname === '/api/need') return json(200, await be.changeNeed(b.need, b.asked));
     if (pathname === '/api/stress') {
       // N volunteers all try to take 1 unit of the same lot for the same shelter at the same instant.

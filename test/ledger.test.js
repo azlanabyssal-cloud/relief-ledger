@@ -192,3 +192,16 @@ test('idempotent retry: the same claim id with the same details answers yes agai
   assert.equal(claim(s, 'k1', 'v', 'L1', 'N1', 3).duplicate, true); // still answers truthfully after delivery
   assert.equal(audit(s).ok, true);
 });
+
+test('reassign with a "from" shelter: a stale view is refused and told where the claim really is', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); for (const n of ['N1', 'N2', 'N3']) addNeed(s, n, n, 'blanket', 10);
+  claim(s, 'c', 'v', 'L1', 'N1', 4);
+  assert.equal(reassign(s, 'c', 'N2', 'N1').ok, true);                  // saw N1, claim was at N1: fine
+  const stale = reassign(s, 'c', 'N3', 'N1');                           // still thinks it is at N1
+  assert.deepEqual([stale.ok, stale.stale], [false, true]);
+  assert.match(stale.reason, /now goes to N2/);
+  assert.equal(s.get(claimKey('c')).needId, 'N2');                       // nothing was overwritten
+  assert.equal(s.get(needKey('N3')).claimed, 0);
+  assert.equal(reassign(s, 'c', 'N3').ok, true);                         // no "from" given: old behaviour
+  assert.equal(audit(s).ok, true);
+});
