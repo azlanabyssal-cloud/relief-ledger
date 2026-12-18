@@ -53,6 +53,7 @@ export async function handle(method, pathname, b = {}) {
     if (pathname === '/api/claim') return json(200, await be.claim(`c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
+    if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));
     if (pathname === '/api/reassign') return json(200, await be.reassign(b.claim, b.need));
     if (pathname === '/api/need') return json(200, await be.changeNeed(b.need, b.asked));
     if (pathname === '/api/stress') {

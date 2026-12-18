@@ -21,7 +21,7 @@ const sig = (s) => JSON.stringify([...s.items].sort().map(([k, v]) => { const { 
 
 const ops = [];
 for (let c = 0; c < C; c++) {
-  for (let l = 0; l < L; l++) for (let n = 0; n < N; n++) for (const q of QTY) ops.push((s) => claim(s, `c${c}`, 'v', `L${l}`, `N${n}`, q));
+  for (let l = 0; l < L; l++) for (let n = 0; n < N; n++) for (const q of QTY) ops.push((s) => claim(s, `c${c}`, "v", `L${l}`, `N${n}`, q, 0));
   ops.push((s) => deliver(s, `c${c}`), (s) => release(s, `c${c}`));
   for (let n = 0; n < N; n++) ops.push((s) => reassign(s, `c${c}`, `N${n}`));
 }

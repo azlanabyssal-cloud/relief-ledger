@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/store.js';
-import { addLot, addNeed, claim, deliver, release, reassign, changeNeed, audit, needKey, lotKey } from '../src/ledger.js';
+import { addLot, addNeed, claim, deliver, release, reassign, changeNeed, audit, sweep, needKey, lotKey, claimKey } from '../src/ledger.js';
 
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -163,4 +163,19 @@ test('edge: a shelter that wants more later can be claimed again after releases'
   changeNeed(s, 'N1', 8); assert.equal(claim(s, 'b', 'v', 'L1', 'N1', 4).ok, true);
   release(s, 'a'); assert.equal(claim(s, 'c', 'v', 'L1', 'N1', 4).ok, true);
   assert.equal(audit(s).ok, true);
+});
+
+test('expiry: a claim whose volunteer vanished is handed back by sweep; others are untouched', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
+  const t0 = 1_000_000;
+  claim(s, 'old', 'v', 'L1', 'N1', 3, t0, 1000);        // expires at t0+1000
+  claim(s, 'fresh', 'v', 'L1', 'N1', 2, t0, 10_000);    // still valid
+  claim(s, 'done', 'v', 'L1', 'N1', 1, t0, 1000); deliver(s, 'done'); // delivered before it could expire
+  assert.deepEqual(sweep(s, t0 + 5000), { released: 1 });
+  assert.equal(s.get(claimKey('old')).state, 'released');
+  assert.equal(s.get(claimKey('fresh')).state, 'claimed');
+  assert.equal(s.get(claimKey('done')).state, 'delivered');
+  assert.equal(s.get(lotKey('L1')).available, 10 - 2 - 1);   // 3 came back
+  assert.equal(audit(s).ok, true);
+  assert.deepEqual(sweep(s, t0 + 5000), { released: 0 });     // running it again changes nothing
 });

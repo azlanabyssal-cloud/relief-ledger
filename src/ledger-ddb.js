@@ -49,7 +49,8 @@ async function send(db, items) {
   }
 }
 
-export async function claim(db, claimId, volunteer, lotId, needId, qty) {
+export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
+export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Date.now(), ttlMs = CLAIM_TTL_MS) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
   const [lot, need] = await Promise.all([get(db, `lot#${lotId}`), get(db, `need#${needId}`)]);
   if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
@@ -58,7 +59,7 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty) {
     await send(db, [
       { Update: { TableName: db.table, Key: { pk: `lot#${lotId}` }, UpdateExpression: 'SET available = available - :q, v = v + :one', ConditionExpression: 'available >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
       { Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
-      { Put: { TableName: db.table, Item: { pk: `claim#${claimId}`, id: claimId, volunteer, lotId, needId, qty, state: 'claimed' }, ConditionExpression: 'attribute_not_exists(pk)' } },
+      { Put: { TableName: db.table, Item: { pk: `claim#${claimId}`, id: claimId, volunteer, lotId, needId, qty, state: 'claimed', expiresAt: now + ttlMs }, ConditionExpression: 'attribute_not_exists(pk)' } },
     ]);
     return { ok: true };
   } catch (e) {
@@ -150,4 +151,10 @@ export async function clearItems(db) {
     await Promise.all(r.Items.map((i) => db.doc.send(new DeleteCommand({ TableName: db.table, Key: { pk: i.pk } }))));
     key = r.LastEvaluatedKey;
   } while (key);
+}
+
+export async function sweep(db, now = Date.now()) {
+  const expired = (await snapshot(db)).filter((i) => i.pk.startsWith('claim#') && i.state === 'claimed' && i.expiresAt <= now);
+  const results = await Promise.all(expired.map((c) => release(db, c.id)));
+  return { released: results.filter((r) => r.ok).length };
 }

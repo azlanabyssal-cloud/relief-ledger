@@ -27,7 +27,7 @@ function wrapDdb(db) {
   return {
     addLot: (...a) => ddb.addLot(db, ...a), addNeed: (...a) => ddb.addNeed(db, ...a),
     claim: (...a) => ddb.claim(db, ...a), deliver: (...a) => ddb.deliver(db, ...a), release: (...a) => ddb.release(db, ...a),
-    changeNeed: (...a) => ddb.changeNeed(db, ...a), reassign: (...a) => ddb.reassign(db, ...a), audit: () => ddb.audit(db),
+    changeNeed: (...a) => ddb.changeNeed(db, ...a), reassign: (...a) => ddb.reassign(db, ...a), sweep: (...a) => ddb.sweep(db, ...a), audit: () => ddb.audit(db),
     snapshot: async () => view(await ddb.snapshot(db)), reset: () => (db.local ? ddb.resetTable(db) : ddb.clearItems(db)),
   };
 }
@@ -35,7 +35,7 @@ function wrapMem(s) {
   return {
     addLot: async (...a) => mem.addLot(s, ...a), addNeed: async (...a) => mem.addNeed(s, ...a),
     claim: async (...a) => mem.claim(s, ...a), deliver: async (...a) => mem.deliver(s, ...a), release: async (...a) => mem.release(s, ...a),
-    changeNeed: async (...a) => mem.changeNeed(s, ...a), reassign: async (...a) => mem.reassign(s, ...a), audit: async () => mem.audit(s),
+    changeNeed: async (...a) => mem.changeNeed(s, ...a), reassign: async (...a) => mem.reassign(s, ...a), sweep: async (...a) => mem.sweep(s, ...a), audit: async () => mem.audit(s),
     snapshot: async () => view([...s.items].map(([pk, v]) => ({ pk, ...v }))), reset: async () => s.items.clear(),
   };
 }

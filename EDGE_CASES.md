@@ -13,11 +13,12 @@
 | Shelter raises request after being full | New claims allowed again | `ledger.test.js` (edge: wants more later) |
 | Redirect where the new shelter is full or another item | Refused, nothing moves | `ledger.test.js` reassign tests |
 | DynamoDB `TransactionConflict` on a hot item | Retried up to 12 times with jitter; not mistaken for "lost" | `ledger-ddb.js` `send()`; **untested on real AWS** |
+| Volunteer vanishes after claiming | Claim expires after 2 hours; `sweep()` hands the units back through the same release conditions, and the audit job runs it every 5 minutes. A claim delivered just before the sweep stays delivered | `ledger.test.js` (expiry), `ddb-race.test.js` (expiry on DynamoDB) |
+| Write commits but the reply is lost (timeout) | Retry reuses one `ClientRequestToken`, so DynamoDB does not apply it twice; the caller is told the truth | `scripts/chaos.js` (with a control that fails when the token is removed) |
 | Server restarts against existing data | Seeds only if the table is empty | `src/app.js` |
 | Demo reset on a real table | Deletes items, never the table | `clearItems()` in `ledger-ddb.js` |
 
 ## Known gaps (stated, not hidden)
-- No claim expiry: a volunteer who vanishes keeps units claimed until someone releases them. (Planned: `expiresAt` plus a sweep.)
 - No identity: any caller can claim as any volunteer name. (Planned: Cognito.)
 - Public demo URL has no authentication; protected only by a concurrency cap. Synthetic data only.
 - Units are whole numbers of one item type per shelter request; mixed bundles are modelled as separate requests.

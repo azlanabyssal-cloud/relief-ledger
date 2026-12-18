@@ -15,7 +15,9 @@ export function addNeed(store, id, shelter, type, asked) { store.put(needKey(id)
 // Volunteer takes `qty` from a lot for a need. Succeeds only if, at the instant of writing, the lot
 // still has the units and the need still wants them. Otherwise nothing changes and the caller gets
 // the reason, so the app can re-plan instead of sending someone to an empty shelf.
-export function claim(store, claimId, volunteer, lotId, needId, qty) {
+// ttlMs: a volunteer who vanishes must not hold stock forever. Default 2 hours; sweep() hands expired claims back.
+export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
+export function claim(store, claimId, volunteer, lotId, needId, qty, now = Date.now(), ttlMs = CLAIM_TTL_MS) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
   const lot = store.get(lotKey(lotId));
   const need = store.get(needKey(needId));
@@ -24,7 +26,7 @@ export function claim(store, claimId, volunteer, lotId, needId, qty) {
   const r = store.transact([
     { key: lotKey(lotId), check: (l) => l && l.available >= qty, apply: (l) => ({ ...l, available: l.available - qty, v: l.v + 1 }) },
     { key: needKey(needId), check: (n) => n && n.asked - n.claimed - n.delivered >= qty, apply: (n) => ({ ...n, claimed: n.claimed + qty, v: n.v + 1 }) },
-    { key: claimKey(claimId), check: (c) => c === undefined, apply: () => ({ id: claimId, volunteer, lotId, needId, qty, state: 'claimed' }) },
+    { key: claimKey(claimId), check: (c) => c === undefined, apply: () => ({ id: claimId, volunteer, lotId, needId, qty, state: 'claimed', expiresAt: now + ttlMs }) },
   ]);
   if (r.ok) return { ok: true };
   return { ok: false, reason: r.failed.startsWith('lot') ? 'lot no longer has that many' : r.failed.startsWith('need') ? 'shelter no longer needs that many' : 'duplicate claim id' };
@@ -99,4 +101,14 @@ export function audit(store) {
   if (sums.available + sums.claimed + sums.delivered !== sums.lotTotal) problems.push('units not conserved');
   for (const [k, v] of store.items) if (k.startsWith('need#') && (byNeedClaims.get(v.id) || 0) !== v.claimed) problems.push(`${k} claims do not add up`);
   return { ok: problems.length === 0, problems, ...sums };
+}
+
+// Hands back every in-flight claim whose time ran out. Each one goes through release(), so the same
+// conditions apply: a claim delivered a moment ago cannot be released by a late sweep.
+export function sweep(store, now = Date.now()) {
+  let released = 0;
+  for (const [k, c] of [...store.items]) {
+    if (k.startsWith('claim#') && c.state === 'claimed' && c.expiresAt <= now && release(store, c.id).ok) released++;
+  }
+  return { released };
 }

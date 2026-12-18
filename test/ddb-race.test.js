@@ -2,7 +2,7 @@
 // Skipped automatically if it is not running, so `npm test` never hangs for someone without Docker.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connect, resetTable as createTable, addLot, addNeed, claim, deliver, release, reassign, audit } from '../src/ledger-ddb.js';
+import { connect, resetTable as createTable, addLot, addNeed, claim, deliver, release, reassign, sweep, audit } from '../src/ledger-ddb.js';
 
 const endpoint = process.env.DDB_ENDPOINT || 'http://localhost:8000';
 const up = await fetch(endpoint).then(() => true, () => false);
@@ -44,4 +44,35 @@ test('reassign on DynamoDB moves a claim between shelters and the audit stays cl
   assert.equal((await reassign(db, 'c1', 'N2')).ok, true);
   assert.equal((await reassign(db, 'c1', 'N2')).ok, false);
   assert.ok((await audit(db)).ok);
+});
+
+test('expiry on DynamoDB: sweep hands back an expired claim and leaves a live one', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  await createTable(db);
+  await addLot(db, 'L1', 'P', 'blanket', 10); await addNeed(db, 'N1', 'S', 'blanket', 10);
+  await claim(db, 'old', 'v', 'L1', 'N1', 3, 1000, 1000); await claim(db, 'fresh', 'v', 'L1', 'N1', 2, 1000, 100000);
+  assert.deepEqual(await sweep(db, 5000), { released: 1 });
+  assert.ok((await audit(db)).ok);
+});
+
+test('race: deliver, release and sweep fired at the same claim at once: exactly one wins, books balance', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  for (let round = 0; round < 15; round++) {
+    await createTable(db);
+    await addLot(db, 'L1', 'P', 'blanket', 10); await addNeed(db, 'N1', 'S', 'blanket', 10);
+    await claim(db, 'c', 'v', 'L1', 'N1', 4, 0, 1);       // already expired, so sweep competes too
+    const rs = await Promise.all([deliver(db, 'c'), release(db, 'c'), sweep(db, 10), deliver(db, 'c'), release(db, 'c')]);
+    const winners = [rs[0].ok, rs[1].ok, rs[2].released === 1, rs[3].ok, rs[4].ok].filter(Boolean).length;
+    assert.equal(winners, 1, `round ${round}: exactly one operation may win`);
+    assert.ok((await audit(db)).ok, `round ${round}: audit`);
+  }
+});
+
+test('race: redirecting the same claim to two shelters at once: only one redirect wins', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  for (let round = 0; round < 15; round++) {
+    await createTable(db);
+    await addLot(db, 'L1', 'P', 'blanket', 20); await addNeed(db, 'N1', 'A', 'blanket', 10); await addNeed(db, 'N2', 'B', 'blanket', 10); await addNeed(db, 'N3', 'C', 'blanket', 10);
+    await claim(db, 'c', 'v', 'L1', 'N1', 5);
+    const [a, b] = await Promise.all([reassign(db, 'c', 'N2'), reassign(db, 'c', 'N3')]);
+    assert.equal([a.ok, b.ok].filter(Boolean).length, 1, `round ${round}`);
+    assert.ok((await audit(db)).ok, `round ${round}: audit`);
+  }
 });
