@@ -38,13 +38,13 @@ The list above is the full plan (11 services); only DynamoDB is built and tested
 - Hard dependency: an AWS account. Without it the video cannot show AWS, and the entry is invalid. Local emulation (LocalStack, SAM) is allowed but weaker.
 
 ## 6. Long-term value (honest)
-The same ledger fits any drive where donations meet requests: winter blankets now, school kits, flood relief, Ramzan food kits. A GPREC NSS unit can reuse it every year. No claim of real users until someone uses it; the writeup will say "tested on synthetic drives".
+The same ledger fits any drive where donations meet requests: winter blankets now, school kits, flood relief, Ramzan food kits. A campus NSS unit could reuse it every year. No claim of real users until someone uses it; the writeup will say "tested on synthetic drives".
 
-## 7. Risks
-1. No AWS account yet (card needed from Azlan). 2. Credit is $25 for the team, plus up to $200 for a new account. 3. The idea is one of six on the contest page, so depth and honesty must carry it. 4. Planner is v1: no vehicle routing, only supply-to-need flow and bundling by capacity.
+## 7. Risks and open items
+1. Not yet deployed to an AWS account, so AWS-side throughput, latency and cost are unmeasured. 2. The idea is one of six briefs on the contest page, so depth and honesty must carry it. 3. Planner is v1: straight-line distance, no vehicle routing, only supply-to-need flow. 4. No real users yet: validated on synthetic drives only.
 
-## 8. Only Azlan can do
-AWS account and credit code; Builder Center student verification (Ranjith too); ask the NSS officer one question (what goes wrong when two volunteers take the same stock?) and quote the answer with permission; upload the video; press submit.
+## 8. Validation still needed
+Talk to one NSS or relief coordinator about what goes wrong when two volunteers take the same stock, and record the answer with permission. Run the load test on the deployed URL.
 
 ## 9. Tools used (required in the writeup)
 Claude Code for pair programming and test review. Every line must be explainable by the team.
