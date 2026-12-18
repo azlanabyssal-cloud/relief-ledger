@@ -30,6 +30,7 @@ Globals:
     Environment:
       Variables:
         TABLE: !Ref Table
+        PUBLIC_DEMO: '1'   # no stress route, no client-chosen sweep time on the open link
 
 Resources:
   Table:

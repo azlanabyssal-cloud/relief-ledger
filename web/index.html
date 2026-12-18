@@ -192,6 +192,7 @@ $('#changeNeed').onclick = async () => {
 $('#stress').onclick = async () => {
   const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Running…';
   const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
+  if (!r.audit) { $('#stressOut').textContent = r.error || 'The test could not run.'; b.disabled = false; return; }
   const real = r.engine === 'DynamoDB';
   $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} concurrent claims in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine, which runs calls sequentially, so this is not a true concurrency test'}. ${r.audit.ok ? 'Reconciliation passed.' : 'RECONCILIATION FAILED'}</div>`;
   b.disabled = false; await refresh();

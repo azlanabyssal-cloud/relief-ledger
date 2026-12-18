@@ -79,6 +79,10 @@ async function route(method, pathname, b = {}, authHeader) {
     if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('body must be a JSON object');
     const az = await authorize(method, pathname, b, authHeader);
     if (!az.ok) return json(az.code, { ok: false, error: az.error });
+    // The public demo link has no sign-in, so it may not spend money in bulk or fake the clock.
+    const open_ = process.env.PUBLIC_DEMO === '1';
+    if (open_ && pathname === '/api/stress') return json(403, { ok: false, error: 'the stress test is turned off on the public link' });
+    if (open_ && pathname === '/api/sweep') b = {};   // sweep uses the server's time only
     if (az.who && pathname === '/api/claim') b = { ...b, volunteer: az.who.sub };   // identity comes from the token
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());

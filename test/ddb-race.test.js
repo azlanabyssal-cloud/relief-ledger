@@ -71,7 +71,7 @@ test('race: redirecting the same claim to two shelters at once: only one redirec
     await createTable(db);
     await addLot(db, 'L1', 'P', 'blanket', 20); await addNeed(db, 'N1', 'A', 'blanket', 10); await addNeed(db, 'N2', 'B', 'blanket', 10); await addNeed(db, 'N3', 'C', 'blanket', 10);
     await claim(db, 'c', 'v', 'L1', 'N1', 5);
-    const [a, b] = await Promise.all([reassign(db, 'c', 'N2'), reassign(db, 'c', 'N3')]);
+    const [a, b] = await Promise.all([reassign(db, 'c', 'N2', 'N1'), reassign(db, 'c', 'N3', 'N1')]);
     assert.equal([a.ok, b.ok].filter(Boolean).length, 1, `round ${round}`);
     assert.ok((await audit(db)).ok, `round ${round}: audit`);
   }
