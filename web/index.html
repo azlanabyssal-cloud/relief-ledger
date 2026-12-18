@@ -34,6 +34,8 @@
   .log { max-height:240px; overflow:auto; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; } .log div { padding:4px 0; border-top:1px solid var(--line); } .log div:first-child { border-top:0; }
   .big { font-size:34px; font-weight:800; letter-spacing:-.5px; }
   .full { grid-column:1/-1; }
+  .path { display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; padding:10px 24px 0; font-size:13px; color:var(--mute); } .path b { color:var(--ink); } .path span { border:1px solid var(--line); border-radius:99px; padding:2px 10px; }
+  .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:28px; padding:2px 10px; font-size:12px; }
   footer { padding:0 24px 28px; color:var(--mute); font-size:12px; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
 </style>
@@ -41,19 +43,20 @@
 <body>
 <div class="top">
   <div class="brand">Relief Ledger<small>Every blanket, counted once</small></div>
-  <div class="stock" title="Shelves + being carried + delivered must equal everything donated, at every moment">
+  <div class="stock" title="On hand + in transit + delivered must equal total donated, at every moment">
     <span class="dot" id="dot"></span>
     <div><div id="auditState"><b>Checking…</b></div><div class="eq num" id="auditNums"></div></div>
   </div>
   <span class="engine" id="engine">…</span>
-  <button id="reset" class="warn">Reset demo</button>
+  <button id="reset" class="warn">Reset demo data</button>
 </div>
 
+<div class="path" aria-label="Suggested walkthrough"><b>Walkthrough</b><span>1 Run the concurrency test</span><span>2 Reduce a shelter's request</span><span>3 Redirect the in-transit units</span><span>4 Generate a dispatch plan</span></div>
 <main>
   <section>
-    <h2>Drive map (synthetic points around Kurnool)</h2>
+    <h2>Network (synthetic sites around Kurnool)</h2>
     <svg id="map" viewBox="0 0 640 400" role="img" aria-label="Collection points and shelters with stock levels"></svg>
-    <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square = collection point · circle = shelter · line = carry in flight</span></div>
+    <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square = collection point (units on hand) · circle = shelter (units still needed) · dashed line = claim in transit</span></div>
   </section>
 
   <section>
@@ -62,32 +65,32 @@
     <div class="actions">
       <select id="needPick" aria-label="Shelter"></select>
       <input type="number" id="needQty" value="10" min="0" aria-label="New requested amount">
-      <button id="changeNeed" class="warn">Shelter changes its request</button>
+      <button id="changeNeed" class="warn">Apply request change</button>
     </div>
     <div id="needMsg"></div>
   </section>
 
   <section>
-    <h2>Plan the drive</h2>
-    <div class="mute" style="font-size:13px;margin-bottom:8px">Exact minimum-cost plan: most priority-weighted need met first, then least distance.</div>
-    <button class="go" id="plan">Plan it</button>
+    <h2>Dispatch plan</h2>
+    <div class="mute" style="font-size:13px;margin-bottom:8px">Exact optimisation: meet the most priority-weighted need first, then minimise distance driven.</div>
+    <button class="go" id="plan">Generate plan</button>
     <div id="moves" style="margin-top:8px"></div>
     <div id="planNote" class="mute" style="font-size:13px;margin-top:8px"></div>
   </section>
 
   <section>
-    <h2>Ledger (every change, newest first)</h2>
-    <div class="log" id="log"><div class="mute">Nothing yet.</div></div>
+    <h2>Claims ledger (newest first)</h2>
+    <div class="log" id="log"><div class="mute">No claims yet.</div></div>
   </section>
 
   <section class="full">
-    <h2>The race that breaks most trackers</h2>
-    <div class="mute" style="font-size:13px">Many volunteers all tap "take 1 blanket" at the same point for the same shelter at the same instant. The database must hand out exactly what exists.</div>
-    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Race them</button></div>
+    <h2>Concurrency test</h2>
+    <div class="mute" style="font-size:13px">Many volunteers claim one unit from the same collection point for the same shelter at the same moment. The ledger must grant exactly the units that exist, no more.</div>
+    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Run test</button></div>
     <div id="stressOut" style="margin-top:12px"></div>
   </section>
 </main>
-<footer>Demo data is synthetic: the points, shelters and priorities are invented. The counting and planning rules are the real ones. Tools used: Claude Code (see README).</footer>
+<footer>Demo data is synthetic: sites, shelters and priorities are invented. The accounting and planning rules are the real implementation. Built with Claude Code.</footer>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -113,8 +116,8 @@ function drawMap() {
 
 function drawLog() {
   const rows = [];
-  for (const c of S.claims) rows.push(`<div><span class="mute">${esc(c.state.padEnd(9))}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}</div>`);
-  $('#log').innerHTML = rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">Nothing yet.</div>';
+  for (const c of S.claims) rows.push(`<div><span class="mute">${esc(c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${c.state === 'claimed' ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">Release</button></span>` : ''}</div>`);
+  $('#log').innerHTML = rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">No claims yet.</div>';
 }
 
 async function refresh() {
@@ -122,12 +125,12 @@ async function refresh() {
   try {
     S = await api('state');
     const a = S.audit;
-    $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (not a real race)';
+    $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (no true concurrency)';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
     $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
-    $('#auditState').innerHTML = a.ok ? '<b class="good">Every unit accounted for</b>' : '<b class="badc">Mismatch: ' + esc(a.problems.join('; ')) + '</b>';
-    $('#auditNums').innerHTML = `<b>${a.available}</b> on shelves + <b>${a.claimed}</b> being carried + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`;
-    $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} on the way · asked ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
+    $('#auditState').innerHTML = a.ok ? '<b class="good">All units reconciled</b>' : '<b class="badc">Reconciliation failed: ' + esc(a.problems.join('; ')) + '</b>';
+    $('#auditNums').innerHTML = `<b>${a.available}</b> on hand + <b>${a.claimed}</b> in transit + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`;
+    $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} in transit · requested ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
     const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
     drawMap(); drawLog();
   } finally { busy = false; }
@@ -136,31 +139,33 @@ async function refresh() {
 $('#plan').onclick = async () => {
   await refresh();
   const r = await api('plan'); lastPlan = r.plan;
-  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km.toFixed(1)} km</span></div><button data-m="${i}">Claim</button></div>`).join('') : '<div class="mute">Nothing to move.</div>';
+  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km.toFixed(1)} km</span></div><button data-m="${i}">Claim</button></div>`).join('') : '<div class="mute">All requests are covered or no stock matches.</div>';
   const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)).toFixed(1) : '0.0';
-  $('#planNote').innerHTML = `<b class="num">${Math.round(r.plan.unitKm)}</b> unit-km, against <span class="num">${Math.round(r.greedy.unitKm)}</span> for "highest priority first, then nearest" (${saved}% less). Weighted need left unmet: <b class="num">${r.plan.unmetWeighted}</b>.`;
+  $('#planNote').innerHTML = `<b class="num">${Math.round(r.plan.unitKm)}</b> unit-km, versus <span class="num">${Math.round(r.greedy.unitKm)}</span> for a priority-first, nearest-site rule (${saved}% less). Unmet priority-weighted need: <b class="num">${r.plan.unmetWeighted}</b>.`;
 };
 document.addEventListener('click', async (e) => {
   const t = e.target;
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: 'you', lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + r.reason; await refresh(); }
-  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Redirected. Stock still adds up.</div>' : `<div class="alert">${esc(r.reason)}</div>`; await refresh(); }
+  if (t.dataset.d) { await api('deliver', { claim: t.dataset.d }); await refresh(); }
+  if (t.dataset.r) { await api('release', { claim: t.dataset.r }); await refresh(); }
+  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Claim redirected. Units reconcile.</div>' : `<div class="alert">${esc(r.reason)}</div>`; await refresh(); }
 });
 $('#changeNeed').onclick = async () => {
   const id = $('#needPick').value, r = await api('need', { need: id, asked: +$('#needQty').value });
   await refresh();
   if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${esc(r.reason)}</div>`; return; }
-  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Request is now ${r.applied}.</div>`; return; }
+  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Request updated to ${r.applied} units.</div>`; return; }
   // The brief's hard case: units are already on the road to a shelter that now wants fewer.
   const stranded = S.claims.filter((c) => c.state === 'claimed' && c.needId === id);
   const here = S.needs.find((n) => n.id === id);
   const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
-  $('#needMsg').innerHTML = `<div class="alert"><b>${r.surplus} units are already on the road</b> to ${esc(here.shelter)}, which now wants fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty}</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can take ${c.qty} right now.</div>`; }).join('') : '<div class="mute">No other shelter needs this item.</div>') + '</div>';
+  $('#needMsg').innerHTML = `<div class="alert"><b>${r.surplus} units already in transit</b> to ${esc(here.shelter)}, which now requests fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
 };
 $('#stress').onclick = async () => {
-  const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Racing…';
+  const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Running…';
   const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
   const real = r.engine === 'DynamoDB';
-  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} won · ${r.refused} refused</div><div class="mute">${r.volunteers} volunteers in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine (runs one after another, so this is not a true race; use DynamoDB for that)'}. ${r.audit.ok ? 'Stock still adds up exactly.' : 'STOCK MISMATCH'}</div>`;
+  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} concurrent claims in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine, which runs calls sequentially, so this is not a true concurrency test'}. ${r.audit.ok ? 'Reconciliation passed.' : 'RECONCILIATION FAILED'}</div>`;
   b.disabled = false; await refresh();
 };
 $('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); };
