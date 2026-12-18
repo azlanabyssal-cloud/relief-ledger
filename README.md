@@ -6,24 +6,24 @@ A stock ledger and delivery planner for donation drives, first used for winter b
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
 3. Press **Race them** (200 volunteers, one instant). Expect exactly 50 to win, 150 refused, and "Every unit accounted for" staying green. Then **Plan it**, and **Shelter changes its request** to cut a shelter below what is already on the road.
-No Docker? `node src/server.js` runs the same rules on an in-memory store. `npm test` runs 14 tests (the 3 DynamoDB tests skip if DynamoDB Local is not running).
+No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 14 tests (the 3 DynamoDB tests skip if DynamoDB Local is not running).
 
 ## What is real, measured
 | Claim | Evidence |
 |---|---|
 | 200 simultaneous claims for one lot never oversell | Run against real DynamoDB (Local): exactly 50 win, audit clean (`test/ddb-race.test.js`) |
 | No count goes negative, no unit is created or lost | 8 ledger tests incl. 50 random 600-step interleavings, and a test that proves the audit catches corruption |
-| The planner is optimal | Matches exhaustive search on 200 small drives; never worse than a greedy rule on 500 random drives |
+| The planner is optimal on what it models | Matches exhaustive search on 200 tiny drives (2 collection points, 2 shelters, one item type), and is never worse than a 'highest priority first, then nearest' rule on 500 random drives. Distances are rounded to 0.01 km inside the solver |
 | What the planner gains | On 1,000 synthetic drives per row: same weighted need met as greedy-by-priority, and 6.5% (plenty), 9.8% (tight), 11.4% (scarce) fewer unit-km. The gain is distance, not coverage (`npm run eval`) |
 
 ## How it works
 - `src/ledger-ddb.js`: each action (claim, deliver, release) is ONE `TransactWriteItems` call with conditions, so the database, not our code, decides who wins a race. DynamoDB conditions cannot do arithmetic, so each shelter keeps a maintained `remaining` counter.
 - `src/planner.js`: exact minimum-cost flow. First maximise priority-weighted need met, then minimise distance.
-- A shelter that cuts its request can never take units back from a volunteer already driving; the difference is reported as surplus to re-plan.
+- A shelter that cuts its request can never take units back from a volunteer already driving; the difference is reported as surplus, and one tap redirects that volunteer's load to another shelter that still needs it (`reassign`, one transaction).
 - Nothing here uses an AI model to decide stock. (Planned, not built: a language step to read shelters' messy messages, which would only propose a request for a person to confirm.)
 
 ## AWS, honestly
-Built and tested on **DynamoDB** (DynamoDB Local, same API as the cloud service) with the AWS SDK for JavaScript. Not yet deployed to an AWS account. Planned services (Lambda, API Gateway, Amplify, EventBridge Scheduler, Step Functions, Cognito, CloudWatch) are described in `ARCHITECTURE.md` and are **not built**.
+Built and tested on **DynamoDB** (DynamoDB Local, same API as the cloud service) with the AWS SDK for JavaScript. Not yet deployed to an AWS account. `template.yaml` (SAM; Lambda Function URL + a DynamoDB table with a stream) passes `sam validate --lint`; `src/lambda.js` is the entry point. On real DynamoDB, transactions on one hot item can be cancelled with `TransactionConflict`, so the ledger retries those with jitter; that path is written but untested against AWS. Other planned services in `ARCHITECTURE.md` (API Gateway, Amplify, EventBridge Scheduler, Step Functions, Cognito, SNS, Bedrock, CloudWatch) are **not built**.
 
 ## Limits
 - Demo data is synthetic: the collection points, shelters and priorities are invented. No real shelter has used this.

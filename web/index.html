@@ -5,127 +5,166 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relief Ledger: every blanket, counted once</title>
 <style>
-  :root { --bg:#0b1b2b; --panel:#12283d; --line:#23415c; --ink:#e8f1f8; --mute:#8fa8bd; --ok:#4cd9a0; --warn:#ffb454; --bad:#ff6b6b; --acc:#6cb8ff; }
+  :root { --bg:#0a1623; --panel:#101f31; --panel2:#0c1928; --line:#213a52; --ink:#e9f1f8; --mute:#8ea6bb; --ok:#46d6a0; --warn:#ffb454; --bad:#ff6b6b; --acc:#6cb8ff; --blank:#6cb8ff; --jack:#ffb454; }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
-  header { padding:22px 28px 10px; display:flex; flex-wrap:wrap; gap:14px; align-items:baseline; justify-content:space-between; }
-  h1 { margin:0; font-size:26px; letter-spacing:.2px; } h1 small { display:block; font-size:14px; font-weight:400; color:var(--mute); margin-top:2px; }
-  .badge { font-size:12px; padding:4px 10px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
-  main { display:grid; gap:16px; padding:10px 28px 40px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
-  h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:1.2px; color:var(--mute); font-weight:600; }
-  .audit { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:18px; align-items:center; }
-  .audit .state { font-weight:700; font-size:18px; } .audit .ok { color:var(--ok); } .audit .bad { color:var(--bad); }
-  .num { font-variant-numeric:tabular-nums; }
-  .row { display:flex; justify-content:space-between; gap:10px; padding:7px 0; border-top:1px solid var(--line); } .row:first-of-type { border-top:0; }
-  .bar { height:8px; border-radius:6px; background:#0d2033; overflow:hidden; display:flex; margin-top:5px; }
-  .bar i { display:block; height:100%; } .b-del { background:var(--ok); } .b-clm { background:var(--acc); }
-  button { background:#1b3a58; color:var(--ink); border:1px solid #2f5b85; border-radius:9px; padding:8px 14px; font:inherit; cursor:pointer; }
-  button:hover { background:#244a70; } button.go { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:700; } button.warn { border-color:var(--warn); color:var(--warn); }
-  button:disabled { opacity:.5; cursor:default; }
-  .mute { color:var(--mute); } .good { color:var(--ok); } .badc { color:var(--bad); }
-  .moves .m { display:grid; grid-template-columns:1fr auto; gap:8px; padding:7px 0; border-top:1px solid var(--line); } .moves .m:first-child { border-top:0; }
-  .claimrow { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--line); font-size:14px; }
-  .big { font-size:30px; font-weight:800; } input[type=number] { width:80px; background:#0d2033; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  body { margin:0; font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  .top { position:sticky; top:0; z-index:5; background:rgba(10,22,35,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:12px 24px; display:flex; gap:20px; align-items:center; flex-wrap:wrap; }
+  .brand { font-weight:800; font-size:19px; letter-spacing:.2px; } .brand small { display:block; font-weight:400; font-size:12px; color:var(--mute); }
+  .stock { display:flex; align-items:center; gap:10px; padding:8px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 0 rgba(70,214,160,.6); animation:pulse 2.4s infinite; } .dot.bad { background:var(--bad); animation:none; }
+  @keyframes pulse { 70% { box-shadow:0 0 0 9px rgba(70,214,160,0); } 100% { box-shadow:0 0 0 0 rgba(70,214,160,0); } }
+  .stock b { font-variant-numeric:tabular-nums; } .eq { color:var(--mute); font-size:13px; }
+  .engine { margin-left:auto; font-size:12px; padding:5px 10px; border-radius:99px; border:1px solid var(--line); color:var(--mute); } .engine.mem { border-color:var(--warn); color:var(--warn); }
+  main { display:grid; gap:14px; padding:14px 24px 40px; grid-template-columns:minmax(320px,1.15fr) minmax(300px,1fr); }
+  @media (max-width:860px) { main { grid-template-columns:1fr; padding:10px; } .top { padding:10px 12px; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:1.3px; color:var(--mute); font-weight:700; }
+  #map { width:100%; height:auto; display:block; background:var(--panel2); border-radius:10px; border:1px solid var(--line); }
+  .legend { display:flex; gap:16px; font-size:12px; color:var(--mute); margin-top:8px; flex-wrap:wrap; } .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .shelter { padding:9px 0; border-top:1px solid var(--line); } .shelter:first-child { border-top:0; }
+  .shelter .h { display:flex; justify-content:space-between; gap:10px; align-items:baseline; } .pri { font-size:11px; color:var(--mute); border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-left:6px; }
+  .bar { height:9px; border-radius:6px; background:#0b1a29; overflow:hidden; display:flex; margin-top:6px; } .bar i { display:block; height:100%; transition:width .5s; } .b-del { background:var(--ok); } .b-clm { background:var(--acc); }
+  .num { font-variant-numeric:tabular-nums; } .mute { color:var(--mute); } .good { color:var(--ok); } .badc { color:var(--bad); }
+  button { background:#17344f; color:var(--ink); border:1px solid #2c577e; border-radius:9px; padding:9px 14px; font:inherit; cursor:pointer; min-height:40px; } button:hover { background:#1f4467; }
+  button.go { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:700; } button.warn { border-color:var(--warn); color:var(--warn); background:transparent; } button:disabled { opacity:.5; cursor:default; }
   .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
-  footer { padding:0 28px 30px; color:var(--mute); font-size:13px; }
+  input[type=number], select { background:#0b1a29; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; min-height:40px; } input[type=number] { width:84px; }
+  .mv { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); } .mv:first-child { border-top:0; }
+  .alert { margin-top:10px; padding:10px 12px; border:1px solid var(--warn); border-radius:10px; background:rgba(255,180,84,.08); font-size:14px; }
+  .log { max-height:240px; overflow:auto; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; } .log div { padding:4px 0; border-top:1px solid var(--line); } .log div:first-child { border-top:0; }
+  .big { font-size:34px; font-weight:800; letter-spacing:-.5px; }
+  .full { grid-column:1/-1; }
+  footer { padding:0 24px 28px; color:var(--mute); font-size:12px; }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Relief Ledger <small>Every blanket, counted once. Winter donation drives that never double-count and always send the right stock to the right shelter.</small></h1>
-  <span class="badge" id="engine">starting…</span>
-</header>
-<main>
-  <section class="audit">
-    <div><h2 style="margin:0">Stock check</h2><div class="state" id="auditState">…</div></div>
-    <div class="num mute" id="auditNums"></div>
-    <div style="margin-left:auto" class="actions"><button id="reset">Reset demo</button></div>
-  </section>
+<div class="top">
+  <div class="brand">Relief Ledger<small>Every blanket, counted once</small></div>
+  <div class="stock" title="Shelves + being carried + delivered must equal everything donated, at every moment">
+    <span class="dot" id="dot"></span>
+    <div><div id="auditState"><b>Checking…</b></div><div class="eq num" id="auditNums"></div></div>
+  </div>
+  <span class="engine" id="engine">…</span>
+  <button id="reset" class="warn">Reset demo</button>
+</div>
 
+<main>
   <section>
-    <h2>Collection points</h2>
-    <div id="lots"></div>
+    <h2>Drive map (synthetic points around Kurnool)</h2>
+    <svg id="map" viewBox="0 0 640 400" role="img" aria-label="Collection points and shelters with stock levels"></svg>
+    <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square = collection point · circle = shelter · line = carry in flight</span></div>
   </section>
 
   <section>
     <h2>Shelter requests</h2>
     <div id="needs"></div>
     <div class="actions">
-      <select id="needPick" style="background:#0d2033;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px"></select>
-      <input type="number" id="needQty" value="10" min="0">
+      <select id="needPick" aria-label="Shelter"></select>
+      <input type="number" id="needQty" value="10" min="0" aria-label="New requested amount">
       <button id="changeNeed" class="warn">Shelter changes its request</button>
     </div>
-    <div class="mute" id="needMsg" style="margin-top:6px;font-size:13px"></div>
+    <div id="needMsg"></div>
   </section>
 
   <section>
     <h2>Plan the drive</h2>
-    <div class="mute" style="font-size:13px;margin-bottom:8px">Exact minimum-cost plan: most priority-weighted need met, then least distance.</div>
+    <div class="mute" style="font-size:13px;margin-bottom:8px">Exact minimum-cost plan: most priority-weighted need met first, then least distance.</div>
     <button class="go" id="plan">Plan it</button>
-    <div class="moves" id="moves" style="margin-top:10px"></div>
+    <div id="moves" style="margin-top:8px"></div>
     <div id="planNote" class="mute" style="font-size:13px;margin-top:8px"></div>
   </section>
 
   <section>
-    <h2>Claims in flight</h2>
-    <div id="claims" class="mute">None yet.</div>
+    <h2>Ledger (every change, newest first)</h2>
+    <div class="log" id="log"><div class="mute">Nothing yet.</div></div>
   </section>
 
-  <section>
+  <section class="full">
     <h2>The race that breaks most trackers</h2>
-    <div class="mute" style="font-size:13px">Volunteers all tap "take 1 blanket" from the same point for the same shelter in the same instant.</div>
-    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500"><button class="go" id="stress">Race them</button></div>
+    <div class="mute" style="font-size:13px">Many volunteers all tap "take 1 blanket" at the same point for the same shelter at the same instant. The database must hand out exactly what exists.</div>
+    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Race them</button></div>
     <div id="stressOut" style="margin-top:12px"></div>
   </section>
 </main>
-<footer>Synthetic demo data. Points and shelters are invented; the counting and planning rules are the real ones. Tools used: Claude Code (see README).</footer>
+<footer>Demo data is synthetic: the points, shelters and priorities are invented. The counting and planning rules are the real ones. Tools used: Claude Code (see README).</footer>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const api = (p, body) => fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
-let S = null, lastPlan = null;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S = null, lastPlan = null, busy = false;
+const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
+const lotName = (id) => S.lots.find((l) => l.id === id)?.point || id;
+const needName = (id) => S.needs.find((n) => n.id === id)?.shelter || id;
+
+function drawMap() {
+  const pts = [...Object.values(S.where.lots), ...Object.values(S.where.needs)];
+  const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
+  const [a0, a1, o0, o1] = [Math.min(...la), Math.max(...la), Math.min(...lo), Math.max(...lo)];
+  const X = (p) => 50 + ((p.lon - o0) / (o1 - o0 || 1)) * 540, Y = (p) => 350 - ((p.lat - a0) / (a1 - a0 || 1)) * 300;
+  let g = '';
+  const open = S.claims.filter((c) => c.state === 'claimed');
+  for (const c of open) { const A = S.where.lots[c.lotId], B = S.where.needs[c.needId]; if (A && B) g += `<line x1="${X(A)}" y1="${Y(A)}" x2="${X(B)}" y2="${Y(B)}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"><animate attributeName="stroke-dashoffset" from="22" to="0" dur="1.2s" repeatCount="indefinite"/></line>`; }
+  for (const l of S.lots) { const p = S.where.lots[l.id]; const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${X(p) - r / 2}" y="${Y(p) - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text x="${X(p)}" y="${Y(p) + r / 2 + 14}" text-anchor="middle" fill="#cfe0ee" font-size="12">${esc(l.point)}</text><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#04121f" font-size="11" font-weight="700">${l.available}</text>`; }
+  for (const n of S.needs) { const p = S.where.needs[n.id]; const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="20" fill="#0b1a29" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${X(p)}" cy="${Y(p)}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#e9f1f8" font-size="11" font-weight="700">${n.remaining}</text><text x="${X(p)}" y="${Y(p) - 26}" text-anchor="middle" fill="#cfe0ee" font-size="11">${esc(n.shelter.split(',')[0])}</text>`; }
+  $('#map').innerHTML = g;
+}
+
+function drawLog() {
+  const rows = [];
+  for (const c of S.claims) rows.push(`<div><span class="mute">${esc(c.state.padEnd(9))}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}</div>`);
+  $('#log').innerHTML = rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">Nothing yet.</div>';
+}
 
 async function refresh() {
-  S = await api('state');
-  $('#engine').textContent = 'engine: ' + S.engine;
-  const a = S.audit;
-  $('#auditState').innerHTML = a.ok ? '<span class="ok">Every unit accounted for</span>' : '<span class="bad">Mismatch: ' + esc(a.problems.join('; ')) + '</span>';
-  $('#auditNums').innerHTML = `<span class="num">${a.available}</span> on shelves + <span class="num">${a.claimed}</span> being carried + <span class="num">${a.delivered}</span> delivered = <span class="num">${a.available + a.claimed + a.delivered}</span> of <span class="num">${a.lotTotal}</span> donated`;
-  $('#lots').innerHTML = S.lots.map((l) => `<div class="row"><div><b>${esc(l.point)}</b><div class="mute">${esc(l.type)}s</div></div><div class="num"><b>${l.available}</b> <span class="mute">of ${l.total}</span></div></div>`).join('');
-  $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div><b>${esc(n.shelter)}</b><div class="mute">${esc(n.type)}s</div></div><div class="num"><b>${n.delivered}</b> delivered · ${n.claimed} on the way · asked ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
-  const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
-  const open = S.claims.filter((c) => c.state === 'claimed');
-  $('#claims').innerHTML = open.length ? open.slice(0, 12).map((c) => `<div class="claimrow"><span>${esc(c.volunteer)} · ${c.qty} × ${esc(S.lots.find((l) => l.id === c.lotId)?.point || c.lotId)} → ${esc(S.needs.find((n) => n.id === c.needId)?.shelter || c.needId)}</span><span><button data-d="${c.id}">Delivered</button> <button data-r="${c.id}">Drop out</button></span></div>`).join('') + (open.length > 12 ? `<div class="mute">+ ${open.length - 12} more</div>` : '') : 'None yet.';
+  if (busy) return; busy = true;
+  try {
+    S = await api('state');
+    const a = S.audit;
+    $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (not a real race)';
+    $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
+    $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
+    $('#auditState').innerHTML = a.ok ? '<b class="good">Every unit accounted for</b>' : '<b class="badc">Mismatch: ' + esc(a.problems.join('; ')) + '</b>';
+    $('#auditNums').innerHTML = `<b>${a.available}</b> on shelves + <b>${a.claimed}</b> being carried + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`;
+    $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} on the way · asked ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
+    const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+    drawMap(); drawLog();
+  } finally { busy = false; }
 }
 
 $('#plan').onclick = async () => {
+  await refresh();
   const r = await api('plan'); lastPlan = r.plan;
-  const name = (id, key, list) => (S[list].find((x) => x.id === id) || {})[key] || id;
-  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="m"><div><b>${m.qty}</b> ${esc(m.type)}s: ${esc(name(m.lot, 'point', 'lots'))} → ${esc(name(m.need, 'shelter', 'needs'))} <span class="mute">${m.km.toFixed(1)} km</span></div><div><button data-m="${i}">Claim</button></div></div>`).join('') : '<div class="mute">Nothing to move.</div>';
+  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km.toFixed(1)} km</span></div><button data-m="${i}">Claim</button></div>`).join('') : '<div class="mute">Nothing to move.</div>';
   const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)).toFixed(1) : '0.0';
-  $('#planNote').innerHTML = `Total <b class="num">${Math.round(r.plan.unitKm)}</b> unit-km vs <span class="num">${Math.round(r.greedy.unitKm)}</span> for nearest-first (${saved}% less). Weighted need left unmet: <b class="num">${r.plan.unmetWeighted}</b>.`;
+  $('#planNote').innerHTML = `<b class="num">${Math.round(r.plan.unitKm)}</b> unit-km, against <span class="num">${Math.round(r.greedy.unitKm)}</span> for "highest priority first, then nearest" (${saved}% less). Weighted need left unmet: <b class="num">${r.plan.unmetWeighted}</b>.`;
 };
 document.addEventListener('click', async (e) => {
   const t = e.target;
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: 'you', lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + r.reason; await refresh(); }
-  if (t.dataset.d) { await api('deliver', { claim: t.dataset.d }); await refresh(); }
-  if (t.dataset.r) { await api('release', { claim: t.dataset.r }); await refresh(); }
+  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Redirected. Stock still adds up.</div>' : `<div class="alert">${esc(r.reason)}</div>`; await refresh(); }
 });
 $('#changeNeed').onclick = async () => {
-  const r = await api('need', { need: $('#needPick').value, asked: +$('#needQty').value });
-  $('#needMsg').textContent = r.ok ? (r.surplus ? `Applied ${r.applied}. ${r.surplus} units are already on the road, so they stay committed; re-plan to send the surplus elsewhere.` : `Request is now ${r.applied}.`) : r.reason;
+  const id = $('#needPick').value, r = await api('need', { need: id, asked: +$('#needQty').value });
   await refresh();
+  if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${esc(r.reason)}</div>`; return; }
+  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Request is now ${r.applied}.</div>`; return; }
+  // The brief's hard case: units are already on the road to a shelter that now wants fewer.
+  const stranded = S.claims.filter((c) => c.state === 'claimed' && c.needId === id);
+  const here = S.needs.find((n) => n.id === id);
+  const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
+  $('#needMsg').innerHTML = `<div class="alert"><b>${r.surplus} units are already on the road</b> to ${esc(here.shelter)}, which now wants fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty}</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can take ${c.qty} right now.</div>`; }).join('') : '<div class="mute">No other shelter needs this item.</div>') + '</div>';
 };
 $('#stress').onclick = async () => {
   const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Racing…';
   const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
-  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} won, ${r.refused} refused</div><div class="mute">${r.volunteers} volunteers, one instant, ${r.ms} ms. ${r.audit.ok ? 'Stock still adds up exactly.' : 'STOCK MISMATCH'}</div>`;
+  const real = r.engine === 'DynamoDB';
+  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} won · ${r.refused} refused</div><div class="mute">${r.volunteers} volunteers in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine (runs one after another, so this is not a true race; use DynamoDB for that)'}. ${r.audit.ok ? 'Stock still adds up exactly.' : 'STOCK MISMATCH'}</div>`;
   b.disabled = false; await refresh();
 };
-$('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; await refresh(); };
-refresh();
+$('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); };
+refresh(); setInterval(refresh, 2000);
 </script>
 </body>
 </html>

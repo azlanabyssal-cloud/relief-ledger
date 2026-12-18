@@ -51,6 +51,24 @@ export function release(store, claimId) {
   ]);
 }
 
+// A shelter cut its request, so a volunteer already carrying units can be sent to another shelter that
+// still needs that item. One transaction: the claim moves, the old shelter frees the units, the new one
+// takes them only if it still wants that many right now.
+export function reassign(store, claimId, newNeedId) {
+  const c = store.get(claimKey(claimId)), n2 = store.get(needKey(newNeedId));
+  if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
+  if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
+  const n1 = store.get(needKey(c.needId));
+  if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
+  const r = store.transact([
+    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed' && x.needId === c.needId, apply: (x) => ({ ...x, needId: newNeedId }) },
+    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, v: n.v + 1 }) },
+    { key: needKey(newNeedId), check: (n) => n && n.asked - n.claimed - n.delivered >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed + c.qty, v: n.v + 1 }) },
+  ]);
+  return r.ok ? { ok: true } : { ok: false, reason: 'that shelter no longer needs that many' };
+}
+
 // A shelter changes its request mid-route. We never silently take units away from a volunteer who
 // is already driving: the need can only shrink down to what is already committed, and the
 // difference is reported as `surplus` so the planner can send those units to another shelter.

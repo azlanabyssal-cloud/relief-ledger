@@ -2,7 +2,7 @@
 // Skipped automatically if it is not running, so `npm test` never hangs for someone without Docker.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connect, createTable, addLot, addNeed, claim, deliver, release, audit } from '../src/ledger-ddb.js';
+import { connect, resetTable as createTable, addLot, addNeed, claim, deliver, release, reassign, audit } from '../src/ledger-ddb.js';
 
 const endpoint = process.env.DDB_ENDPOINT || 'http://localhost:8000';
 const up = await fetch(endpoint).then(() => true, () => false);
@@ -34,5 +34,14 @@ test('release and deliver through the database keep the audit clean; a delivered
   await claim(db, 'a', 'v', 'L1', 'N1', 4); await claim(db, 'b', 'v', 'L1', 'N1', 3);
   assert.equal((await release(db, 'a')).ok, true); assert.equal((await release(db, 'a')).ok, false);
   assert.equal((await deliver(db, 'b')).ok, true); assert.equal((await release(db, 'b')).ok, false);
+  assert.ok((await audit(db)).ok);
+});
+
+test('reassign on DynamoDB moves a claim between shelters and the audit stays clean', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  await createTable(db);
+  await addLot(db, 'L1', 'P', 'blanket', 30); await addNeed(db, 'N1', 'A', 'blanket', 20); await addNeed(db, 'N2', 'B', 'blanket', 15);
+  await claim(db, 'c1', 'v', 'L1', 'N1', 12);
+  assert.equal((await reassign(db, 'c1', 'N2')).ok, true);
+  assert.equal((await reassign(db, 'c1', 'N2')).ok, false);
   assert.ok((await audit(db)).ok);
 });

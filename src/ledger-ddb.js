@@ -11,10 +11,17 @@ export function connect({ endpoint = process.env.DDB_ENDPOINT, region = process.
   return { raw, doc: DynamoDBDocumentClient.from(raw), table };
 }
 
+// Creates the table only if it is missing. Never deletes anything, so booting against a real account is safe.
 export async function createTable(db) {
-  try { await db.raw.send(new DeleteTableCommand({ TableName: db.table })); } catch { /* not there yet */ }
+  try { await db.raw.send(new DescribeTableCommand({ TableName: db.table })); return; } catch { /* missing: create it */ }
   await db.raw.send(new CreateTableCommand({ TableName: db.table, BillingMode: 'PAY_PER_REQUEST', KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }], AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }] }));
   for (;;) { const d = await db.raw.send(new DescribeTableCommand({ TableName: db.table })); if (d.Table.TableStatus === 'ACTIVE') return; await new Promise((r) => setTimeout(r, 100)); }
+}
+
+// Deletes and recreates the table. Only for tests and the demo's Reset button against DynamoDB Local.
+export async function resetTable(db) {
+  try { await db.raw.send(new DeleteTableCommand({ TableName: db.table })); } catch { /* not there yet */ }
+  await createTable(db);
 }
 
 const put = (db, item) => db.doc.send(new PutCommand({ TableName: db.table, Item: item }));
@@ -23,6 +30,15 @@ export const addNeed = (db, id, shelter, type, asked) => put(db, { pk: `need#${i
 const get = async (db, pk) => (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk }, ConsistentRead: true }))).Item;
 
 const isCancel = (e) => e.name === 'TransactionCanceledException';
+// On real DynamoDB, two transactions touching the same item at the same moment can be cancelled with
+// TransactionConflict (not a failed condition). That is "try again", not "you lost": retry with jitter.
+const isConflict = (e) => isCancel(e) && (e.CancellationReasons || []).some((r) => r.Code === 'TransactionConflict') && !(e.CancellationReasons || []).some((r) => r.Code === 'ConditionalCheckFailed');
+async function send(db, items) {
+  for (let i = 0; ; i++) {
+    try { return await db.doc.send(new TransactWriteCommand({ TransactItems: items })); }
+    catch (e) { if (!isConflict(e) || i >= 12) throw e; await new Promise((r) => setTimeout(r, Math.random() * 20 * (i + 1))); }
+  }
+}
 
 export async function claim(db, claimId, volunteer, lotId, needId, qty) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
@@ -30,11 +46,11 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty) {
   if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
   if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
   try {
-    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+    await send(db, [
       { Update: { TableName: db.table, Key: { pk: `lot#${lotId}` }, UpdateExpression: 'SET available = available - :q, v = v + :one', ConditionExpression: 'available >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
       { Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
       { Put: { TableName: db.table, Item: { pk: `claim#${claimId}`, id: claimId, volunteer, lotId, needId, qty, state: 'claimed' }, ConditionExpression: 'attribute_not_exists(pk)' } },
-    ] }));
+    ]);
     return { ok: true };
   } catch (e) {
     if (!isCancel(e)) throw e;
@@ -46,10 +62,10 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty) {
 export async function deliver(db, claimId) {
   const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
   try {
-    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+    await send(db, [
       { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :d', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':d': 'delivered', ':c': 'claimed' } } },
       { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-    ] }));
+    ]);
     return { ok: true };
   } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
 }
@@ -57,11 +73,11 @@ export async function deliver(db, claimId) {
 export async function release(db, claimId) {
   const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
   try {
-    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+    await send(db, [
       { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :r', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':r': 'released', ':c': 'claimed' } } },
       { Update: { TableName: db.table, Key: { pk: `lot#${c.lotId}` }, UpdateExpression: 'SET available = available + :q, v = v + :one', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
       { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-    ] }));
+    ]);
     return { ok: true };
   } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
 }
@@ -86,7 +102,7 @@ export async function changeNeed(db, needId, newAsked) {
     const n = await get(db, `need#${needId}`); if (!n) return { ok: false, reason: 'unknown need' };
     const committed = n.claimed + n.delivered, applied = Math.max(newAsked, committed);
     try {
-      await db.doc.send(new TransactWriteCommand({ TransactItems: [{ Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET asked = :a, remaining = :r, v = v + :one', ConditionExpression: 'v = :v', ExpressionAttributeValues: { ':a': applied, ':r': applied - committed, ':v': n.v, ':one': 1 } } }] }));
+      await send(db, [{ Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET asked = :a, remaining = :r, v = v + :one', ConditionExpression: 'v = :v', ExpressionAttributeValues: { ':a': applied, ':r': applied - committed, ':v': n.v, ':one': 1 } } }]);
       return { ok: true, applied, surplus: Math.max(0, committed - newAsked) };
     } catch (e) { if (!isCancel(e)) throw e; }
   }
@@ -97,4 +113,21 @@ export async function snapshot(db) {
   const items = []; let key;
   do { const r = await db.doc.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
   return items;
+}
+
+export async function reassign(db, claimId, newNeedId) {
+  const c = await get(db, `claim#${claimId}`), n2 = await get(db, `need#${newNeedId}`);
+  if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
+  if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
+  const n1 = await get(db, `need#${c.needId}`);
+  if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
+  try {
+    await send(db, [
+      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET needId = :n', ConditionExpression: '#s = :c AND needId = :o', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':n': newNeedId, ':c': 'claimed', ':o': c.needId } } },
+      { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+      { Update: { TableName: db.table, Key: { pk: `need#${newNeedId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+    ]);
+    return { ok: true };
+  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'that shelter no longer needs that many' }; throw e; }
 }

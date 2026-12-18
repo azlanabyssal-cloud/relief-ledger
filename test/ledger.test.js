@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/store.js';
-import { addLot, addNeed, claim, deliver, release, changeNeed, audit, needKey, lotKey } from '../src/ledger.js';
+import { addLot, addNeed, claim, deliver, release, reassign, changeNeed, audit, needKey, lotKey } from '../src/ledger.js';
 
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -74,4 +74,26 @@ test('50 random interleavings of 60 volunteers: stock conserved, nothing over-cl
       const a = audit(s); assert.ok(a.ok, `seed ${seed} step ${step}: ${a.problems.join('; ')}`);
     }
   }
+});
+
+test('reassign moves a stranded claim to another shelter in one step and the audit stays clean', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 40); addNeed(s, 'N1', 'A', 'blanket', 20); addNeed(s, 'N2', 'B', 'blanket', 15);
+  claim(s, 'c1', 'v', 'L1', 'N1', 12);
+  changeNeed(s, 'N1', 5); // shelter A cut its request: 12 units are now surplus
+  assert.equal(reassign(s, 'c1', 'N2').ok, true);
+  const [a, b] = [s.get(needKey('N1')), s.get(needKey('N2'))];
+  assert.deepEqual([a.claimed, b.claimed], [0, 12]);
+  assert.equal(audit(s).ok, true);
+  assert.equal(reassign(s, 'c1', 'N2').ok, false); // already there
+  claim(s, 'c2', 'v', 'L1', 'N2', 3);
+  assert.equal(reassign(s, 'c2', 'N1').ok, true); // N1 needs 5 now, 3 fits
+  assert.equal(audit(s).ok, true);
+});
+
+test('reassign refuses when the new shelter cannot take that many, or the item differs', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 40); addLot(s, 'L2', 'P', 'jacket', 10); addNeed(s, 'N1', 'A', 'blanket', 20); addNeed(s, 'N2', 'B', 'blanket', 5); addNeed(s, 'N3', 'C', 'jacket', 10);
+  claim(s, 'c1', 'v', 'L1', 'N1', 12);
+  assert.equal(reassign(s, 'c1', 'N2').ok, false); // only wants 5
+  assert.equal(reassign(s, 'c1', 'N3').ok, false); // jackets
+  assert.equal(audit(s).ok, true);
 });

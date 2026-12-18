@@ -1,12 +1,12 @@
 # What past winners did, and what we must match (read 18 Dec 2026 from First Commit winners' public READMEs)
 
-Winners (Suraksha, Beacon Night Shift) shared these habits. Ours is built to match each.
+The two winners whose READMEs I read in full (Suraksha, Beacon Night Shift) share these habits. Ours is built to match each.
 
 | Winner habit | Our answer | State |
 |---|---|---|
 | Live URL a judge can open | Deployed page + a local mode | needs AWS account |
 | "Judge this in 90 seconds" block at the top of the README | Same, with 3 numbered steps | to write |
-| Architecture diagram image in the repo | SVG in `docs/` | to draw |
+| Architecture diagram image in the repo | SVG in `docs/architecture.svg` | see docs/ |
 | Model reads language, code decides (Cedar consent, Step Functions, CloudWatch verification) | Model only parses; ledger, planner and Cedar decide | ledger and planner built |
 | 8-15 AWS services, each with a job | 8-9 in ARCHITECTURE.md | planned |
 | Evaluation table with numbers and misses | `npm run eval` table | built |

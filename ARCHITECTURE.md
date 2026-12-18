@@ -13,8 +13,8 @@ One trustworthy ledger (nothing double-claimed, nothing lost), a planner that se
 ## 3. The three parts and how each is proven
 | Part | What it does | How it is checked | Status |
 |---|---|---|---|
-| Ledger (`src/ledger.js`) | Every claim, delivery, release and need change is ONE conditional transaction | 8 tests: race for the last units, no over-claim, units conserved, audit catches corruption, 50 random interleavings x 600 steps | **built, passing** |
-| Planner | Min-cost flow: first maximise priority-weighted need met, then minimise km | Measured against a greedy nearest-first baseline on 1,000 synthetic drives; report unmet need and km | not built |
+| Ledger (`src/ledger.js` in memory, `src/ledger-ddb.js` on DynamoDB) | Every claim, delivery, release, redirect and need change is ONE conditional transaction | tests (17 total): race for the last units, no over-claim, units conserved, audit catches corruption, 50 random interleavings x 600 steps | **built, passing** |
+| Planner (`src/planner.js`) | Min-cost flow: first maximise priority-weighted need met, then minimise km | Matches exhaustive search on 200 tiny drives; measured against a 'highest priority first, then nearest' baseline on 1,000 synthetic drives per row | **built, passing** |
 | Parser | Bedrock Nova turns "20 blankets, 5 kids jackets, tonight" into a structured need. Code verifies every quoted phrase exists in the message; if not, the field is shown for a human to confirm | Accuracy on 30 hand-written messages (English, Telugu, mixed), reported with the misses | not built |
 
 **Rule that matches how AWS judges think:** the model reads language; deterministic code decides stock and assignments. The model can never move a unit.
@@ -22,17 +22,17 @@ One trustworthy ledger (nothing double-claimed, nothing lost), a planner that se
 ## 4. AWS architecture (all in one CDK or Amplify repo)
 - **Amplify Hosting + Cognito:** coordinator and volunteer sign-in, one web page.
 - **API Gateway + Lambda:** `claim`, `deliver`, `release`, `change-need`, `plan`.
-- **DynamoDB with TransactWriteItems:** the ledger. Same conditions as `store.js`; only the adapter changes.
+- **DynamoDB with TransactWriteItems:** the ledger. Conditions live in `src/ledger-ddb.js`.
 - **DynamoDB Streams to Lambda to SNS:** when a need changes mid-route, volunteers already carrying that item are alerted.
 - **EventBridge Scheduler:** claims not delivered in 45 minutes are released automatically.
 - **Step Functions:** pickup, deliver, confirm workflow with a timeout path (visible going green in the video).
 - **Bedrock (Nova):** the parser only.
 - **CloudWatch:** the "stock conserved" audit as a scheduled alarm.
-8 to 9 services, each doing a job the ledger needs. Cut if short on time: Step Functions first, then SNS.
+The list above is the full plan (11 services); only DynamoDB is built and tested today, and Lambda has a deploy template (`template.yaml`, validated, not deployed). Cut if short on time: Step Functions first, then SNS.
 
 ## 5. Feasibility (2.5 days, 2 people)
-- Done: ledger and tests (Azlan, local, no AWS account needed).
-- Sat morning: planner + simulation table. Sat afternoon: web page on the local store. Sat night: deploy.
+- Done: ledger on memory and on DynamoDB Local, planner, redirect of stranded claims, web page, Lambda handler and SAM template.
+- Remaining: `sam deploy` once an AWS account exists, console shots for the video, architecture diagram.
 - Sun: video, writeup, submit when the form opens at 08:00 (do not wait for midnight).
 - Cut list in order: Step Functions, SNS alerts, parser, Cognito (use a coordinator code).
 - Hard dependency: an AWS account. Without it the video cannot show AWS, and the entry is invalid. Local emulation (LocalStack, SAM) is allowed but weaker.
