@@ -31,7 +31,7 @@ No Docker? `node src/server.js` runs the same rules on an in-memory store (the p
 |---|---|
 | 200 simultaneous claims for one lot never oversell | Run against real DynamoDB (Local): exactly 50 win, audit clean (`test/ddb-race.test.js`) |
 | No count goes negative, no unit is created or lost | 8 ledger tests incl. 50 random 600-step interleavings, and a test that proves the audit catches corruption |
-| The planner is optimal on what it models | Matches exhaustive search on 200 tiny drives (2 collection points, 2 shelters, one item type), and is never worse than a 'highest priority first, then nearest' rule on 500 random drives. Distances are rounded to 0.01 km inside the solver |
+| The planner is optimal on what it models | Matches exhaustive search on 200 tiny drives (2 collection points, 2 shelters, one item type) and on 600 random 3 x 3 drives with mixed item types (`test/planner-exhaustive.test.js`, every possible assignment enumerated), and is never worse than a 'highest priority first, then nearest' rule on 500 random drives. Distances are rounded to 0.01 km inside the solver |
 | What the planner gains | On 1,000 synthetic drives per row: same weighted need met as greedy-by-priority, and 6.5% (plenty), 9.8% (tight), 11.4% (scarce) fewer unit-km. The gain is distance, not coverage (`npm run eval`) |
 
 ## How it works

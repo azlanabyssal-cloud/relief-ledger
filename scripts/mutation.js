@@ -38,7 +38,7 @@ for (const [name, find, replace, file] of M) {
   const p = join(dir, 'src', file); const src = readFileSync(p, 'utf8');
   if (!src.includes(find)) { console.log(`?? mutation text not found: ${name}`); rmSync(dir, { recursive: true }); continue; }
   writeFileSync(p, src.replace(find, replace));
-  const r = spawnSync('node', ['--test', 'test/ledger.test.js', 'test/planner.test.js'], { cwd: dir, encoding: 'utf8' });
+  const r = spawnSync('node', ['--test', 'test/ledger.test.js', 'test/planner.test.js', 'test/planner-exhaustive.test.js'], { cwd: dir, encoding: 'utf8' });
   if (r.status !== 0) killed++; else survivors.push(name);
   rmSync(dir, { recursive: true });
 }
