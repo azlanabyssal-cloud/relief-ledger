@@ -18,6 +18,8 @@ The brief asks for three things and names one hard part. Where each lives:
 
 ![Architecture](docs/architecture.svg)
 
+Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](EDGE_CASES.md). Customer narrative: [PRFAQ.md](PRFAQ.md). Deploy: [DEPLOY.md](DEPLOY.md).
+
 ## Judge this in 90 seconds
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
