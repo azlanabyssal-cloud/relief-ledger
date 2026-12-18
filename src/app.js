@@ -34,8 +34,8 @@ if (!(await be.snapshot()).lots.length) await seed(false);
 
 
 async function state() {
-  const s = await be.snapshot();
-  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', ...s, audit: await be.audit(), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
+  const s = await be.state();
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', ...s, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
 }
 
 async function planNow() {
@@ -134,4 +134,10 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route']], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
     Route: pathname, method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
   return { ...out, headers: { 'x-request-id': id } };
+}
+
+// Every ledger there is: the shared one and each visitor's. Used by the scheduled audit.
+export async function everyLedger() {
+  const top = root;
+  return [top, ...(await top.visitors()).map((sid) => top.scope(sid))];
 }

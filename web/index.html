@@ -228,7 +228,7 @@ $('#stress').onclick = async () => {
   b.disabled = false; await refresh();
 };
 $('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); };
-refresh(); setInterval(refresh, 2000);
+refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 2000);   // a hidden tab costs nothing
 </script>
 </body>
 </html>

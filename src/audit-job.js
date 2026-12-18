@@ -1,15 +1,19 @@
-// Scheduled consistency check. Runs the ledger audit and publishes the result as a CloudWatch metric
-// (Embedded Metric Format: a structured log line CloudWatch turns into a metric, no extra API calls).
-import { be } from './app.js';
+// Scheduled consistency check over EVERY ledger (the shared one and each visitor's). Hands back claims whose
+// volunteer vanished, audits the books, and publishes the result as a CloudWatch metric (Embedded Metric
+// Format: a structured log line CloudWatch turns into a metric, no extra API calls).
+import { everyLedger } from './app.js';
 
 export const handler = async () => {
-  const swept = await be.sweep();   // hand back claims whose volunteer vanished
-  const a = await be.audit();
+  let ledgers = 0, broken = 0, units = 0, released = 0; const problems = [];
+  for (const l of await everyLedger()) {
+    released += (await l.sweep()).released;
+    const a = await l.audit();
+    ledgers++; units += a.lotTotal;
+    if (!a.ok) { broken++; problems.push(...a.problems); }
+  }
   console.log(JSON.stringify({
-    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [[]], Metrics: [{ Name: 'AuditFailures', Unit: 'Count' }, { Name: 'UnitsTotal', Unit: 'Count' }] }] },
-    AuditFailures: a.ok ? 0 : a.problems.length,
-    UnitsTotal: a.lotTotal,
-    problems: a.problems, expiredClaimsReleased: swept.released,
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [[]], Metrics: [{ Name: 'AuditFailures', Unit: 'Count' }, { Name: 'UnitsTotal', Unit: 'Count' }, { Name: 'LedgersChecked', Unit: 'Count' }] }] },
+    AuditFailures: broken, UnitsTotal: units, LedgersChecked: ledgers, problems: problems.slice(0, 20), expiredClaimsReleased: released,
   }));
-  return { ok: a.ok };
+  return { ok: broken === 0, ledgers };
 };

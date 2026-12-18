@@ -1,21 +1,22 @@
 import { randomUUID } from 'node:crypto';
+import { scopeDb } from './sandbox.js';
 // DynamoDB conditions cannot do arithmetic ("asked - claimed" is a syntax error), so each need keeps
 // a maintained `remaining` counter, updated in the same transaction as claimed/delivered.
 // The same ledger, on real DynamoDB. Each operation is ONE TransactWriteItems call whose
 // conditions are the same checks as src/ledger.js, so the database (not our code) decides who wins
 // a race. Works unchanged against DynamoDB Local (no account) and against AWS.
 import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, TransactWriteCommand, PutCommand, GetCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, TransactWriteCommand, PutCommand, GetCommand, QueryCommand, TransactGetCommand } from '@aws-sdk/lib-dynamodb';
 
 export function connect({ endpoint = process.env.DDB_ENDPOINT, region = process.env.AWS_REGION || 'ap-south-1', table = process.env.TABLE || 'kambali' } = {}) {
   const raw = new DynamoDBClient({ region, ...(endpoint ? { endpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } } : {}) });
-  return { raw, doc: DynamoDBDocumentClient.from(raw), table, local: Boolean(endpoint) };
+  return scopeDb({ raw, doc: DynamoDBDocumentClient.from(raw), table, local: Boolean(endpoint) }, '');
 }
 
 // Creates the table only if it is missing. Never deletes anything, so booting against a real account is safe.
 export async function createTable(db) {
   try { await db.raw.send(new DescribeTableCommand({ TableName: db.table })); return; } catch { /* missing: create it */ }
-  await db.raw.send(new CreateTableCommand({ TableName: db.table, BillingMode: 'PAY_PER_REQUEST', KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }], AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }] }));
+  await db.raw.send(new CreateTableCommand({ TableName: db.table, BillingMode: 'PAY_PER_REQUEST', KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }, { AttributeName: 'sk', KeyType: 'RANGE' }], AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }, { AttributeName: 'sk', AttributeType: 'S' }] }));
   for (;;) { const d = await db.raw.send(new DescribeTableCommand({ TableName: db.table })); if (d.Table.TableStatus === 'ACTIVE') return; await new Promise((r) => setTimeout(r, 100)); }
 }
 
@@ -106,10 +107,9 @@ export const release = (db, claimId) => onClaim(db, claimId, (c) => [
   { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
 ]);
 
-// Same audit as the in-memory ledger, read from the database: units neither created nor lost.
-export async function audit(db) {
-  const items = []; let key;
-  do { const r = await db.doc.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
+// Same checks as the in-memory ledger. `claimsToo` is false when the claims could not be read at the same
+// instant as the counters; conservation is still checked, because the counters were read in one transaction.
+function judge(items, claimsToo) {
   const problems = []; const s = { lotTotal: 0, available: 0, claimed: 0, delivered: 0 }; const open = new Map();
   for (const v of items) {
     if (v.pk.startsWith('lot#')) { s.lotTotal += v.total; s.available += v.available; if (v.available < 0) problems.push(`${v.pk} negative`); }
@@ -117,9 +117,33 @@ export async function audit(db) {
     if (v.pk.startsWith('claim#') && v.state === 'claimed') open.set(v.needId, (open.get(v.needId) || 0) + v.qty);
   }
   if (s.available + s.claimed + s.delivered !== s.lotTotal) problems.push('units not conserved');
-  for (const v of items) if (v.pk.startsWith('need#') && (open.get(v.id) || 0) !== v.claimed) problems.push(`${v.pk} claims do not add up`);
+  if (claimsToo) for (const v of items) if (v.pk.startsWith('need#') && (open.get(v.id) || 0) !== v.claimed) problems.push(`${v.pk} claims do not add up`);
   return { ok: problems.length === 0, problems, ...s };
 }
+
+// A consistent picture while writes are going on. A Query is not a snapshot: it can see half of a claim.
+// So the lot and need counters are read in ONE transaction, before and after reading the claims. Every
+// write bumps a counter's version, so unchanged versions prove nothing moved in between.
+export async function inspect(db) {
+  const all = await snapshot(db);
+  const keys = all.filter((i) => !i.pk.startsWith('claim#')).map((i) => i.pk);
+  if (!keys.length) return { items: all, audit: judge(all, true) };
+  const counters = async () => {
+    for (let i = 0; ; i++) {
+      try { return (await db.doc.send(new TransactGetCommand({ TransactItems: keys.map((pk) => ({ Get: { TableName: db.table, Key: { pk } } })) }))).Responses.map((r) => r.Item).filter(Boolean); }
+      catch (e) { if (!(isCancel(e) || isTransient(e)) || i >= 12) throw e; await new Promise((r) => setTimeout(r, Math.random() * 20 * (i + 1))); }
+    }
+  };
+  const mark = (xs) => xs.map((x) => `${x.pk}:${x.v}`).join();
+  for (let i = 0; ; i++) {
+    const before = await counters();
+    const claims = (await snapshot(db)).filter((x) => x.pk.startsWith('claim#'));
+    const after = await counters();
+    const still = mark(before) === mark(after);
+    if (still || i >= 3) { const items = [...after, ...claims]; return { items, audit: judge(items, still) }; }
+  }
+}
+export const audit = async (db) => (await inspect(db)).audit;
 
 export async function changeNeed(db, needId, newAsked) {
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -135,7 +159,7 @@ export async function changeNeed(db, needId, newAsked) {
 
 export async function snapshot(db) {
   const items = []; let key;
-  do { const r = await db.doc.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
+  do { const r = await db.doc.send(new QueryCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
   return items;
 }
 
@@ -165,10 +189,10 @@ export async function reassign(db, claimId, newNeedId, from) {
 
 // Demo reset on a real AWS table: delete every item but keep the table (never drop a real table).
 export async function clearItems(db) {
-  const { ScanCommand, DeleteCommand } = await import('@aws-sdk/lib-dynamodb');
+  const { DeleteCommand } = await import('@aws-sdk/lib-dynamodb');
   let key;
   do {
-    const r = await db.doc.send(new ScanCommand({ TableName: db.table, ProjectionExpression: 'pk', ExclusiveStartKey: key }));
+    const r = await db.doc.send(new QueryCommand({ TableName: db.table, ConsistentRead: true, ExclusiveStartKey: key }));
     await Promise.all(r.Items.map((i) => db.doc.send(new DeleteCommand({ TableName: db.table, Key: { pk: i.pk } }))));
     key = r.LastEvaluatedKey;
   } while (key);

@@ -5,7 +5,7 @@ import { Store } from './store.js';
 import * as ddb from './ledger-ddb.js';
 import { scopeDb } from './sandbox.js';
 import { randomUUID } from 'node:crypto';
-import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 
 export const KM = { GPREC: { lat: 15.8281, lon: 78.0373 }, 'Budhwarpet': { lat: 15.8346, lon: 78.0451 }, 'Balaji Nagar': { lat: 15.8142, lon: 78.0545 }, 'Kallur': { lat: 15.7931, lon: 78.0211 }, 'Nandyal Road': { lat: 15.8575, lon: 78.0702 }, 'Bus stand': { lat: 15.8450, lon: 78.0120 } };
 
@@ -14,11 +14,20 @@ export async function open() {
   if (process.env.DDB_ENDPOINT || process.env.TABLE) {
     const db = ddb.connect({ endpoint: process.env.DDB_ENDPOINT });
     await ddb.createTable(db);
-    return { name: 'DynamoDB', ...ddbLedger(db, ''), scope: (sid) => ({ name: 'DynamoDB', ...ddbLedger(db, sid) }) };
+    return { name: 'DynamoDB', ...ddbLedger(db, ''), scope: (sid) => ({ name: 'DynamoDB', ...ddbLedger(db, sid) }),
+      // every visitor who has data right now; the scheduled audit is the only thing that scans the table
+      async visitors() {
+        const ids = []; let key;
+        do {
+          const r = await db.base.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, FilterExpression: 'sk = :m AND begins_with(pk, :p)', ExpressionAttributeValues: { ':m': 'meta#gen', ':p': 'sbx#' } }));
+          ids.push(...r.Items.map((i) => i.pk.slice(4))); key = r.LastEvaluatedKey;
+        } while (key);
+        return ids;
+      } };
   }
   const stores = new Map();
   const make = () => ({ name: 'in-memory', ...memLedger() });
-  return { ...make(), scope: (sid) => { if (!stores.has(sid)) stores.set(sid, make()); return stores.get(sid); } };
+  return { ...make(), visitors: async () => [...stores.keys()], scope: (sid) => { if (!stores.has(sid)) stores.set(sid, make()); return stores.get(sid); } };
 }
 
 // Seed coordinates (synthetic) for demo shelters, kept next to the collection points.
@@ -43,6 +52,7 @@ function ddbLedger(db, sid) {
     claim: run(ddb.claim), deliver: run(ddb.deliver), release: run(ddb.release),
     changeNeed: run(ddb.changeNeed), reassign: run(ddb.reassign), sweep: run(ddb.sweep),
     audit: read(ddb.audit), snapshot: read(async (d) => view(await ddb.snapshot(d))),
+    state: read(async (d) => { const { items, audit } = await ddb.inspect(d); return { ...view(items), audit }; }),
     // onlyIfEmpty: first-visit seeding, which must not overwrite data that someone else has just seeded.
     async replace(fill, onlyIfEmpty) {
       const old = await live();
@@ -70,6 +80,7 @@ function memLedger() {
     claim: use(mem.claim), deliver: use(mem.deliver), release: use(mem.release),
     changeNeed: use(mem.changeNeed), reassign: use(mem.reassign), sweep: use(mem.sweep), audit: use(mem.audit),
     snapshot: async () => view([...s.items].map(([pk, v]) => ({ pk, ...v }))),
+    state: async () => ({ ...view([...s.items].map(([pk, v]) => ({ pk, ...v }))), audit: mem.audit(s) }),
     async replace(fill, onlyIfEmpty) {
       const next = new Store();
       await fill({ addLot: async (...a) => mem.addLot(next, ...a), addNeed: async (...a) => mem.addNeed(next, ...a) });
