@@ -27,3 +27,5 @@
 - Public demo URL has no authentication; protected only by a concurrency cap. Synthetic data only.
 - Units are whole numbers of one item type per shelter request; mixed bundles are modelled as separate requests.
 - Planner distances are straight-line, not road distance.
+
+**Reset while claims are in flight.** Found by testing: the old reset deleted and rewrote items one by one, so a claim arriving in between survived while stock was refilled and the books stopped adding up. Reset now writes a new generation of the data and moves one pointer to it with a conditional write. Proof: `test/reset-race.test.js`.

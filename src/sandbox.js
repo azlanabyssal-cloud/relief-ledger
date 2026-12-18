@@ -6,20 +6,24 @@ export const SANDBOX_ID = /^[a-z0-9]{8,32}$/;
 const ROOT = 'sbx#';
 const TTL_HOURS = 24;
 
-export function scopeDb(db, sid) {
-  const pre = sid ? `${ROOT}${sid}#` : '';
+// `gen` is the data generation inside that space: Reset writes a whole new generation and then moves one
+// pointer to it, so a claim still in flight can only touch the old data, never mix with the new.
+const DATA = /^(lot|need|claim)#/;
+export function scopeDb(db, sid, gen = '') {
+  const pre = (sid ? `${ROOT}${sid}#` : '') + (gen ? `g${gen}#` : '');
+  const all = !sid && !gen;   // the original shared data has no prefix at all
   const key = (k) => ({ ...k, pk: pre + k.pk });
-  const item = (i) => (sid ? { ...i, pk: pre + i.pk, ttl: Math.floor(Date.now() / 1000) + TTL_HOURS * 3600 } : i);
+  const item = (i) => ({ ...i, pk: pre + i.pk, ...(sid ? { ttl: Math.floor(Date.now() / 1000) + TTL_HOURS * 3600 } : {}) });   // only visitor data expires
   const op = (x) => ({ ...x, ...(x.Key ? { Key: key(x.Key) } : {}), ...(x.Item ? { Item: item(x.Item) } : {}) });
   const send = async (cmd) => {
     const input = cmd.input;
     if (cmd.constructor.name === 'ScanCommand') {
       const r = await db.doc.send(new cmd.constructor({
         ...input,
-        FilterExpression: sid ? 'begins_with(pk, :pre)' : 'NOT begins_with(pk, :pre)',
-        ExpressionAttributeValues: { ':pre': sid ? pre : ROOT },
+        FilterExpression: all ? 'NOT begins_with(pk, :pre)' : 'begins_with(pk, :pre)',
+        ExpressionAttributeValues: { ':pre': all ? ROOT : pre },
       }));
-      return { ...r, Items: r.Items.map((i) => ({ ...i, pk: i.pk.slice(pre.length) })) };
+      return { ...r, Items: r.Items.map((i) => ({ ...i, pk: i.pk.slice(pre.length) })).filter((i) => DATA.test(i.pk)) };
     }
     if (input.TransactItems) {   // a new object each time: the caller may retry with the same input
       const TransactItems = input.TransactItems.map((t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, op(v)])));

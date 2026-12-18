@@ -31,6 +31,7 @@
   .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
   input[type=number], select { background:#fff; color:var(--ink); border:1px solid #879596; border-radius:4px; padding:9px 10px; font:inherit; min-height:40px; } input[type=number] { width:84px; }
   .mv { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); } .mv:first-child { border-top:0; }
+  .vbtns { display:flex; gap:8px; flex-shrink:0; } .vbtns button { min-height:44px; min-width:88px; font-size:15px; }
   .alert { margin-top:10px; padding:10px 12px; border:1px solid #ff9900; border-left-width:5px; border-radius:4px; background:#fffaf0; font-size:14px; }
   .log { max-height:240px; overflow:auto; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; } .log div { padding:4px 0; border-top:1px solid var(--line); } .log div:first-child { border-top:0; }
   .big { font-size:34px; font-weight:800; letter-spacing:-.5px; }
@@ -40,6 +41,7 @@
   .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:28px; padding:2px 10px; font-size:12px; }
   footer { padding:0 24px 28px; color:var(--mute); font-size:12px; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  @media (max-width: 600px) { .top { position:static; } }
 </style>
 </head>
 <body>
@@ -55,6 +57,12 @@
 
 <div class="path" aria-label="Suggested walkthrough"><b>Walkthrough</b><span id="walkStress">1 Run the concurrency test</span><span>2 Reduce a shelter's request</span><span>3 Redirect the in-transit units</span><span>4 Generate a dispatch plan</span></div>
 <main>
+  <section class="full" id="volunteer">
+    <h2>Volunteer: pick up and deliver</h2>
+    <div id="myRuns"></div>
+    <div id="volMsg" aria-live="polite"></div>
+    <div id="jobs"></div>
+  </section>
   <section>
     <h2>Network (synthetic sites around Kurnool)</h2>
     <svg id="map" viewBox="0 0 640 400" role="img" aria-label="Collection points and shelters with stock levels"></svg>
@@ -96,8 +104,8 @@
     <div class="proof">
       <div><div class="big">77,826,240</div><div class="mute">state transitions checked exhaustively across 1,080,920 reachable ledger states. 0 violations. (<code>scripts/modelcheck.js</code>, small world, not a sample)</div></div>
       <div><div class="big">200 → 50</div><div class="mute">volunteers who tried vs. units that exist. A read-check-write tracker grants all 200 (20 of 20 trials).</div></div>
-      <div><div class="big">21 / 21</div><div class="mute">deliberate rule-breaking bugs caught by the checks (<code>scripts/mutation.js</code>).</div></div>
-      <div class="next"><b>Next, in order</b><ol><li>Cognito sign-in, roles per coordinator / volunteer / shelter</li><li>Volunteer phone view, one-hand Claim</li><li>Change alerts from DynamoDB Streams</li><li>Pilot with one real drive</li></ol></div>
+      <div><div class="big">22 / 22</div><div class="mute">deliberate rule-breaking bugs caught by the checks (<code>scripts/mutation.js</code>).</div></div>
+      <div class="next"><b>Next, in order</b><ol><li>Cognito sign-in, roles per coordinator / volunteer / shelter</li><li>Change alerts from DynamoDB Streams</li><li>Pilot with one real drive</li></ol></div>
     </div>
   </section>
 </main>
@@ -148,6 +156,20 @@ function drawLog() {
   $('#log').innerHTML = rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">No claims yet.</div>';
 }
 
+// The volunteer's whole job on one phone screen: what I am carrying, then what still needs carrying.
+function drawVolunteer() {
+  const mine = S.claims.filter((c) => c.state === 'claimed' && c.volunteer === 'you');
+  const runs = mine.map((c) => `<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}</span><span class="vbtns"><button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button></span></div>`).join('');
+  const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
+    const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
+    if (!lot || n.remaining <= 0) return '';
+    const q = Math.min(10, n.remaining, lot.available);
+    return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="mute">Pick up at ${esc(lot.point)}</span></span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
+  }).join('') || '<div class="mute">Everything requested is claimed or delivered.</div>';
+  if ($('#myRuns').innerHTML !== runs) $('#myRuns').innerHTML = runs;   // repaint only on change, so a tap is not lost
+  if ($('#jobs').innerHTML !== jobs) $('#jobs').innerHTML = jobs;
+}
+
 async function refresh() {
   if (busy) return; busy = true;
   try {
@@ -162,7 +184,7 @@ async function refresh() {
     $('#auditNums').innerHTML = `<b>${a.available}</b> on hand + <b>${a.claimed}</b> in transit + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`;
     $('#needs').innerHTML = S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} in transit · requested ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join('');
     const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
-    drawMap(); drawLog();
+    drawMap(); drawLog(); drawVolunteer();
   } finally { busy = false; }
 }
 
@@ -175,6 +197,12 @@ $('#plan').onclick = async () => {
 };
 document.addEventListener('click', async (e) => {
   const t = e.target;
+  if (t.dataset.take) {
+    const [lot, need, qty] = t.dataset.take.split('|'); t.disabled = true;
+    const r = await api('claim', { volunteer: 'you', lot, need, qty: +qty });
+    $('#volMsg').innerHTML = r.ok ? '<div class="alert good">It is yours. Tap Delivered when you hand it over.</div>' : `<div class="alert">Someone got there first: ${esc(r.reason || r.error)}</div>`;
+    t.disabled = false; await refresh();
+  }
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: 'you', lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + r.reason; await refresh(); }
   if (t.dataset.d) { await api('deliver', { claim: t.dataset.d }); await refresh(); }
   if (t.dataset.r) { await api('release', { claim: t.dataset.r }); await refresh(); }
@@ -199,7 +227,7 @@ $('#stress').onclick = async () => {
   $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} concurrent claims in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine, which runs calls sequentially, so this is not a true concurrency test'}. ${r.audit.ok ? 'Reconciliation passed.' : 'RECONCILIATION FAILED'}</div>`;
   b.disabled = false; await refresh();
 };
-$('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); };
+$('#reset').onclick = async () => { await api('seed', {}); $('#needPick').innerHTML = ''; $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); };
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>

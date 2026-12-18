@@ -4,6 +4,8 @@ import * as mem from './ledger.js';
 import { Store } from './store.js';
 import * as ddb from './ledger-ddb.js';
 import { scopeDb } from './sandbox.js';
+import { randomUUID } from 'node:crypto';
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 
 export const KM = { GPREC: { lat: 15.8281, lon: 78.0373 }, 'Budhwarpet': { lat: 15.8346, lon: 78.0451 }, 'Balaji Nagar': { lat: 15.8142, lon: 78.0545 }, 'Kallur': { lat: 15.7931, lon: 78.0211 }, 'Nandyal Road': { lat: 15.8575, lon: 78.0702 }, 'Bus stand': { lat: 15.8450, lon: 78.0120 } };
 
@@ -12,12 +14,10 @@ export async function open() {
   if (process.env.DDB_ENDPOINT || process.env.TABLE) {
     const db = ddb.connect({ endpoint: process.env.DDB_ENDPOINT });
     await ddb.createTable(db);
-    // Sandboxes never drop the table: their reset only clears their own items.
-    return { name: 'DynamoDB', ...wrapDdb(scopeDb(db, ''), () => ddb.clearItems(scopeDb(db, ''))),
-      scope: (sid) => ({ name: 'DynamoDB', ...wrapDdb(scopeDb(db, sid), () => ddb.clearItems(scopeDb(db, sid))) }) };
+    return { name: 'DynamoDB', ...ddbLedger(db, ''), scope: (sid) => ({ name: 'DynamoDB', ...ddbLedger(db, sid) }) };
   }
   const stores = new Map();
-  const make = () => ({ name: 'in-memory', ...wrapMem(new Store()) });
+  const make = () => ({ name: 'in-memory', ...memLedger() });
   return { ...make(), scope: (sid) => { if (!stores.has(sid)) stores.set(sid, make()); return stores.get(sid); } };
 }
 
@@ -27,19 +27,53 @@ const view = (items) => {
   return { lots: by('lot#'), needs: by('need#').map((n) => ({ ...n, remaining: n.asked - n.claimed - n.delivered })), claims: by('claim#') };
 };
 
-function wrapDdb(db, reset) {
+// One visitor's (or the shared) ledger on DynamoDB. `meta#gen` points at the live generation of its data.
+// Every write goes to the generation that was live when the request arrived. replace() fills a new one
+// completely and then swaps the pointer with a compare-and-set, so nobody ever sees half-seeded data and a
+// claim caught by a Reset lands in the old generation, which is thrown away.
+function ddbLedger(db, sid) {
+  const home = scopeDb(db, sid);
+  const at = (g) => scopeDb(db, sid, g);
+  const live = async () => (await home.doc.send(new GetCommand({ TableName: db.table, Key: { pk: 'meta#gen' }, ConsistentRead: true }))).Item?.gen || '';
+  const run = (op) => async (...a) => op(at(await live()), ...a);
+  const read = (op) => async () => {   // a read that straddled a Reset is taken again
+    for (let i = 0; ; i++) { const g = await live(); const out = await op(at(g)); if (i >= 3 || (await live()) === g) return out; }
+  };
   return {
-    addLot: (...a) => ddb.addLot(db, ...a), addNeed: (...a) => ddb.addNeed(db, ...a),
-    claim: (...a) => ddb.claim(db, ...a), deliver: (...a) => ddb.deliver(db, ...a), release: (...a) => ddb.release(db, ...a),
-    changeNeed: (...a) => ddb.changeNeed(db, ...a), reassign: (...a) => ddb.reassign(db, ...a), sweep: (...a) => ddb.sweep(db, ...a), audit: () => ddb.audit(db),
-    snapshot: async () => view(await ddb.snapshot(db)), reset,
+    claim: run(ddb.claim), deliver: run(ddb.deliver), release: run(ddb.release),
+    changeNeed: run(ddb.changeNeed), reassign: run(ddb.reassign), sweep: run(ddb.sweep),
+    audit: read(ddb.audit), snapshot: read(async (d) => view(await ddb.snapshot(d))),
+    // onlyIfEmpty: first-visit seeding, which must not overwrite data that someone else has just seeded.
+    async replace(fill, onlyIfEmpty) {
+      const old = await live();
+      if (onlyIfEmpty && view(await ddb.snapshot(at(old))).lots.length) return;
+      const gen = randomUUID().replace(/-/g, '').slice(0, 12), next = at(gen);
+      await fill({ addLot: (...a) => ddb.addLot(next, ...a), addNeed: (...a) => ddb.addNeed(next, ...a) });
+      for (let from = old; ; from = await live()) {
+        try {
+          await home.doc.send(new PutCommand({ TableName: db.table, Item: { pk: 'meta#gen', gen },
+            ...(from ? { ConditionExpression: 'gen = :from', ExpressionAttributeValues: { ':from': from } } : { ConditionExpression: 'attribute_not_exists(pk)' }) }));
+          await ddb.clearItems(at(from));
+          return;
+        } catch (e) {
+          if (e.name !== 'ConditionalCheckFailedException') throw e;
+          if (onlyIfEmpty) return ddb.clearItems(next);   // another request got there first: keep theirs
+        }
+      }
+    },
   };
 }
-function wrapMem(s) {
+function memLedger() {
+  let s = new Store();
+  const use = (op) => async (...a) => op(s, ...a);
   return {
-    addLot: async (...a) => mem.addLot(s, ...a), addNeed: async (...a) => mem.addNeed(s, ...a),
-    claim: async (...a) => mem.claim(s, ...a), deliver: async (...a) => mem.deliver(s, ...a), release: async (...a) => mem.release(s, ...a),
-    changeNeed: async (...a) => mem.changeNeed(s, ...a), reassign: async (...a) => mem.reassign(s, ...a), sweep: async (...a) => mem.sweep(s, ...a), audit: async () => mem.audit(s),
-    snapshot: async () => view([...s.items].map(([pk, v]) => ({ pk, ...v }))), reset: async () => s.items.clear(),
+    claim: use(mem.claim), deliver: use(mem.deliver), release: use(mem.release),
+    changeNeed: use(mem.changeNeed), reassign: use(mem.reassign), sweep: use(mem.sweep), audit: use(mem.audit),
+    snapshot: async () => view([...s.items].map(([pk, v]) => ({ pk, ...v }))),
+    async replace(fill, onlyIfEmpty) {
+      const next = new Store();
+      await fill({ addLot: async (...a) => mem.addLot(next, ...a), addNeed: async (...a) => mem.addNeed(next, ...a) });
+      if (!onlyIfEmpty || !s.items.size) s = next;
+    },
   };
 }

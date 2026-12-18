@@ -146,6 +146,7 @@ export async function reassign(db, claimId, newNeedId, from) {
   if (from !== undefined && c.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${c.needId}` };
   if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
   const n1 = await get(db, `need#${c.needId}`);
+  if (!n1) return { ok: false, reason: 'unknown claim or need' };
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
   try {
     await send(db, [

@@ -23,9 +23,10 @@ const PRIORITY = Object.fromEntries(NEEDS.map((n) => [n[0], n[4]]));
 const WHERE = Object.fromEntries(NEEDS.map((n) => [n[0], KM[n[5]]]));
 
 async function seed(reset = true) {
-  if (reset) await be.reset();
-  for (const [id, pt, type, q] of LOTS) await be.addLot(id, pt, type, q);
-  for (const [id, who, type, q] of NEEDS) await be.addNeed(id, who, type, q);
+  await be.replace(async (to) => {
+    for (const [id, pt, type, q] of LOTS) await to.addLot(id, pt, type, q);
+    for (const [id, who, type, q] of NEEDS) await to.addNeed(id, who, type, q);
+  }, !reset);
 }
 
 // Booting never wipes data: seed only when the table is empty. Reset is an explicit button.
