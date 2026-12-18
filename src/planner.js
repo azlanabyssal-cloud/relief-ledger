@@ -74,3 +74,19 @@ function summarize(moves, needs) {
   const unmetWeighted = needs.reduce((s, n) => s + n.priority * (n.remaining - (got.get(n.id) || 0)), 0);
   return { moves, unmetWeighted, totalWeighted, unitKm: moves.reduce((s, m) => s + m.qty * m.km, 0) };
 }
+
+// What happens today when nobody coordinates: shelters are served in whatever order calls arrive,
+// each from the nearest point that still has stock, with no regard for priority.
+export function uncoordinated(lots, needs, rng = Math.random) {
+  const order = needs.map((n) => [rng(), n]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const stock = lots.map((l) => ({ ...l })), moves = [];
+  for (const n of order) {
+    let want = n.remaining;
+    for (const l of stock.filter((x) => x.type === n.type && x.available > 0).sort((a, b) => km(a.at, n.at) - km(b.at, n.at))) {
+      if (want <= 0) break;
+      const q = Math.min(want, l.available); l.available -= q; want -= q;
+      moves.push({ lot: l.id, need: n.id, type: n.type, qty: q, km: km(l.at, n.at) });
+    }
+  }
+  return summarize(moves, needs);
+}

@@ -97,3 +97,29 @@ test('reassign refuses when the new shelter cannot take that many, or the item d
   assert.equal(reassign(s, 'c1', 'N3').ok, false); // jackets
   assert.equal(audit(s).ok, true);
 });
+
+test('a delivered or released claim cannot be acted on again, even when other claims keep the shelter busy', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 40); addNeed(s, 'N1', 'S', 'blanket', 30);
+  claim(s, 'a', 'v', 'L1', 'N1', 5); claim(s, 'b', 'v', 'L1', 'N1', 5); claim(s, 'c', 'v', 'L1', 'N1', 5);
+  release(s, 'a'); deliver(s, 'b');
+  const before = JSON.stringify([...s.items]);
+  assert.equal(deliver(s, 'a').ok, false); // released, then "delivered"
+  assert.equal(release(s, 'b').ok, false); // delivered, then "released"
+  assert.equal(JSON.stringify([...s.items]), before, 'a refused action must change nothing');
+  assert.equal(audit(s).ok, true);
+});
+
+test('reassign refuses a different item even when the other shelter has room', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 40); addNeed(s, 'N1', 'A', 'blanket', 20); addNeed(s, 'N3', 'C', 'jacket', 50);
+  claim(s, 'c1', 'v', 'L1', 'N1', 12);
+  assert.equal(reassign(s, 'c1', 'N3').ok, false);
+  assert.equal(s.get(needKey('N3')).claimed, 0);
+});
+
+test('the audit flags a shelter holding more than it asked for, even when total units still balance', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 40); addNeed(s, 'N1', 'S', 'blanket', 20);
+  claim(s, 'c1', 'v', 'L1', 'N1', 12);
+  const n = s.get(needKey('N1')); n.asked = 5; s.put(needKey('N1'), n); // asked 5, but 12 are committed
+  const a = audit(s);
+  assert.equal(a.ok, false); assert.ok(a.problems.some((p) => /over-claimed/.test(p)));
+});

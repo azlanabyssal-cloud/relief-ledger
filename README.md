@@ -32,3 +32,16 @@ Built and tested on **DynamoDB** (DynamoDB Local, same API as the cloud service)
 
 ## Tools used
 Claude Code for pair programming and test review. Every line is mine to explain.
+
+
+## Numbers (all re-runnable; DynamoDB Local, synthetic data)
+
+| Claim | How to reproduce | Result |
+|---|---|---|
+| A read-check-write tracker oversells under a rush | `node scripts/benchmark.js` (200 volunteers, 50 blankets, 20 trials) | Naive tracker handed out **200 of 50** in 20/20 trials. This ledger: **exactly 50** in 20/20 trials |
+| Rules hold under mixed load | same script: 50 points, 80 shelters, 5,000 concurrent claim/deliver/release/redirect/need-change ops, 10 trials | 50,000 operations, **0 audit failures**, units conserved in 10/10 (about 800 ops/s on a laptop) |
+| The tests would notice a broken rule | `node scripts/mutation.js` (21 deliberate bugs in the ledger and planner) | **21/21 caught** (4 survived at first, tests were added for each) |
+| Planner vs. no coordination | `npm run eval` (2,000 drives per row) | Tight supply: unmet weighted need **10.0% to 4.8%**, 9.3% fewer unit-km. Scarce: **40.0% to 25.0%**, 11.2% fewer unit-km |
+| Planner scale | same script | 200 points x 400 shelters in about 0.4 s |
+
+Limits: DynamoDB Local is not real AWS; throughput on AWS will differ and has not been measured. Drives are synthetic.
