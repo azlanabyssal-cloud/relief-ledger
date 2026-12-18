@@ -109,12 +109,15 @@ const $ = (s) => document.querySelector(s);
 // errors. Only reads and claims are retried: a claim carries one client-made id for all its attempts, so the
 // ledger answers a repeat instead of taking stock twice.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Each browser gets its own copy of the demo data, so one visitor's reset or claims never touch another's.
+const sandbox = localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+localStorage.setItem('rl_sandbox', sandbox);
 async function api(p, body) {
   if (p === 'claim' && body && !body.id) body = { ...body, id: 'w' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) };
   const retry = !body || p === 'claim';
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json', ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, body: JSON.stringify(body) } : {});
+      const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
       if (retry && [429, 502, 503, 504].includes(r.status) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
       return await r.json();
     } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'network error: try again' }; await sleep(Math.random() * 100 * 2 ** i); }

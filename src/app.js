@@ -5,8 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { open, KM } from './backend.js';
 import { plan, greedy } from './planner.js';
 import { verify } from './auth.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { SANDBOX_ID } from './sandbox.js';
 
-export const be = await open();
+const root = await open();
+const current = new AsyncLocalStorage();   // which visitor's data this request works on
+export const be = new Proxy({}, { get: (_, k) => (current.getStore() || root)[k] });
+const seeded = new Set();
 console.log(`Relief Ledger backend: ${be.name}`);
 const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
 
@@ -108,10 +113,16 @@ const json = (code, body) => ({ code, type: 'application/json', body: JSON.strin
 // returned in the x-request-id response header so one claim can be followed from the page to the log line.
 let logger = (line) => { if (process.env.LOG_REQUESTS !== '0') console.log(line); };
 export const setLogger = (fn) => { logger = fn; };
-export async function handle(method, pathname, b = {}, authHeader, requestId) {
+export async function handle(method, pathname, b = {}, authHeader, requestId, sandbox) {
   const id = typeof requestId === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(requestId) ? requestId : randomUUID();
   const t0 = performance.now();
-  const out = await route(method, pathname, b, authHeader);
+  const sid = typeof sandbox === 'string' && SANDBOX_ID.test(sandbox) ? sandbox : null;
+  const out = !sid ? await route(method, pathname, b, authHeader) : await current.run(root.scope(sid), async () => {
+    try {   // a new visitor starts with their own copy of the demo data
+      if (!seeded.has(sid) && pathname.startsWith('/api/')) { if (!(await be.snapshot()).lots.length) await seed(false); seeded.add(sid); }
+    } catch (e) { return json(500, { error: String(e.message || e) }); }
+    return route(method, pathname, b, authHeader);
+  });
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
