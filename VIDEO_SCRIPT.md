@@ -21,3 +21,11 @@ Narrative: **one concrete failure, show it breaking, show the fix, show it holdi
 - Never claim anything not in the README table. If a number is not re-runnable, do not say it.
 - Record the voice in one calm take per segment; subtitles on (judges often watch muted).
 - Test the YouTube link signed out before submitting.
+
+## Tone rules (AWS-style, calm, not cringe, not dull)
+- Pace: about 140 words per minute, one idea per sentence, short pauses after each number.
+- Order inside every segment: problem, what the system does, measured result. Same shape AWS uses in its own case studies.
+- Plain active verbs: "claims", "refuses", "reconciles", "redirects". No "revolutionary", "game-changing", "seamless", "powerful".
+- Every number is spoken once, with its unit and what it was measured on. Say "synthetic" out loud when data is synthetic.
+- Spend the last 15 seconds on limits. Engineers trust a builder who names what is not done.
+- Avoid pitch theatre: no rhetorical filler ("imagine a world"), no claims about impact on real shelters, since none were tested.
