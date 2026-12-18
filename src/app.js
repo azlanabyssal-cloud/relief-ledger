@@ -1,6 +1,7 @@
 // The page and a JSON API as one function, handle(method, path, body). The local server and the Lambda
 // handler both call it, so the code that runs on a laptop is the code that runs on AWS (see template.yaml).
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { open, KM } from './backend.js';
 import { plan, greedy } from './planner.js';
 import { verify } from './auth.js';
@@ -70,7 +71,7 @@ async function authorize(method, pathname, b, header) {
   return { ok: true, who };
 }
 
-export async function handle(method, pathname, b = {}, authHeader) {
+async function route(method, pathname, b = {}, authHeader) {
   try {
     if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('body must be a JSON object');
     const az = await authorize(method, pathname, b, authHeader);
@@ -102,3 +103,21 @@ export async function handle(method, pathname, b = {}, authHeader) {
   } catch (e) { return json(500, { error: String(e.message || e) }); }
 }
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
+
+// Observability: every request gets an id (the caller's x-request-id, else a new one), is timed, and writes ONE
+// structured log line in CloudWatch Embedded Metric Format. On Lambda that line becomes searchable logs AND
+// metrics (latency, 5xx, refused claims, stale redirects) with no agent and no extra service. The same id is
+// returned in the x-request-id response header so one claim can be followed from the page to the log line.
+let logger = (line) => { if (process.env.LOG_REQUESTS !== '0') console.log(line); };
+export const setLogger = (fn) => { logger = fn; };
+export async function handle(method, pathname, b = {}, authHeader, requestId) {
+  const id = typeof requestId === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(requestId) ? requestId : randomUUID();
+  const t0 = performance.now();
+  const out = await route(method, pathname, b, authHeader);
+  const ms = Math.round((performance.now() - t0) * 10) / 10;
+  let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
+  if (pathname.startsWith('/api/')) logger(JSON.stringify({
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route']], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
+    Route: pathname, method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
+  return { ...out, headers: { 'x-request-id': id } };
+}

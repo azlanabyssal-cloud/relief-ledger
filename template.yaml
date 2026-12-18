@@ -20,6 +20,7 @@ Globals:
     Runtime: nodejs22.x
     Timeout: 20
     MemorySize: 512
+    Tracing: Active          # X-Ray: one trace per request, with the DynamoDB calls as sub-segments
     Environment:
       Variables:
         TABLE: !Ref Table
