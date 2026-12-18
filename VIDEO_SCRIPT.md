@@ -1,32 +1,34 @@
-# Demo video script (target 2:40, hard limit 3:00)
+# Video script (under 3:00)
 
-Voice: calm, plain, specific. No adjectives that need proof. Every claim on screen is a number the viewer can re-run.
-Narrative: **one concrete failure, show it breaking, show the fix, show it holding, then say what is not done.** Curiosity comes from the opening question, trust from admitting limits.
+Read the **Say** column aloud in your own voice. Everything in it was true of the deployed app on 18 December.
+If you deploy a change before recording, check these claims again.
 
-| Time | On screen | Say (English) |
+## Before you record
+- Open the live link in **two narrow windows side by side** (same browser, so they share one demo ledger). They are "volunteer 1" and "volunteer 2".
+- Press **Reset demo data**. In "Shelter requests", set the Night shelter to **10** and apply. Now only one volunteer can take that load.
+- Rehearse the double tap: tap **I'll take 10** in window 1, then in window 2 within a second (the page refreshes every 2 seconds).
+- Have AWS console tabs ready: the Lambda function, the DynamoDB table items, the CloudWatch alarms. Hide the account number and email.
+- Record at 1080p. Speak slower than feels natural.
+
+## Script
+
+| Time | Show | Say |
 |---|---|---|
-| 0:00 | Black. One line: "200 volunteers. 50 blankets." | "Two hundred volunteers tap 'I'll take one' on the same pile of fifty blankets, in the same second. How many get promised a blanket?" |
-| 0:12 | Terminal: `node scripts/benchmark.js` section 1, naive result | "With the tracker most of us would write first, the answer is two hundred. Twenty trials, twenty times oversold. A hundred and fifty people drive to a pile that is empty." |
-| 0:30 | Page, header green: "Every unit accounted for" | "This is Relief Ledger. Every blanket, counted once. Collection points, shelter requests and volunteer claims, in one ledger." |
-| 0:36 | Terminal: `node scripts/loadtest.js` table, `oversold` column all 0 | (voiceover continues) "Through the real API, a thousand volunteers for fifty units: fifty granted, nine hundred fifty refused, zero oversold, every round." |
-| 0:42 | Click "Race them" (200). Big "50 won, 150 refused", audit green | "Same rush, same two hundred. Exactly fifty win. A hundred and fifty are told no, instantly. And the stock still adds up." |
-| 1:00 | AWS console: DynamoDB table, then Lambda function. Page URL is the Function URL | "This is real AWS. Lambda behind a function URL, one DynamoDB table. Every claim is a single transaction with conditions, so two people cannot take the same unit." |
-| 1:25 | Edit a shelter: Night shelter 50 to 20. Alert appears | "Now the hard part of the brief. A shelter cuts its request while volunteers are already driving. The ledger will not take units back from a moving volunteer. It tells you: thirty units are on the road to nowhere." |
-| 1:45 | Click "Redirect to ..." Map line swings to another shelter. Audit green | "One tap. The load moves to a shelter that still needs it, in one transaction. Nothing is lost, nothing counted twice." |
-| 2:00 | Plan it, then numbers table in README | "The planner is exact, not a heuristic. On two thousand synthetic drives with tight supply it cuts unmet priority need from ten percent to under five, and saves nine percent of the driving." |
-| 2:20 | `node scripts/mutation.js`: 22/22; stress line: 50,000 operations, 0 failures | "Don't take my word for it. A model checker applied every possible operation to every reachable state of a small world: seventy-eight million transitions, over a million states, and the books balanced in every one. Then I broke the code twenty-one ways on purpose. All caught." |
-| 2:35 | README "Limits" section | "What is not done: throughput on real AWS is unmeasured, the data is synthetic, and there is no sign-in yet. Built with Claude Code. Repo link below. Thank you." |
+| 0:00 | Two windows side by side | "A night shelter in Kurnool needs ten blankets. Two volunteers see that at the same moment, and both say: I'll take it." |
+| 0:12 | Tap in window 1, then window 2 | "One gets it. The other is told why not, right away. Without this, two people drive across town and another shelter gets nothing." |
+| 0:27 | Phone view, header totals | "This is Relief Ledger. Every blanket, counted once. On hand, plus on the way, plus delivered, always equals what was donated." |
+| 0:42 | Tap Delivered | "A volunteer sees what is needed and where to pick it up, takes a load, and taps Delivered. That is the whole job." |
+| 0:57 | New claim, then lower that shelter's request, tap Redirect | "Plans change mid-route. A shelter now needs less while blankets are already travelling. The app says how many, and redirects them." |
+| 1:17 | Generate plan | "For the coordinator, one button plans what is left: highest need first, then the least driving." |
+| 1:30 | Architecture diagram, then console: Lambda, DynamoDB | "It runs on AWS. One Lambda function behind a function URL, and DynamoDB. Each claim is a single transaction with conditions, so the database decides who wins, not my code." |
+| 1:50 | CloudWatch alarms | "Structured logs, traces and alarms are part of the template." |
+| 1:56 | `test/unique-ids.test.js` | "Testing on real AWS broke it twice. First: two copies of my function created the same claim ID. The replies said fifty-two grants for fifty blankets, while the database stayed at fifty. A random ID fixed it." |
+| 2:14 | `test/reset-race.test.js` | "Second: pressing Reset while claims were arriving left the books wrong, three times out of three. Now Reset builds a fresh copy and switches to it in one write. Three out of three clean." |
+| 2:31 | `scripts/modelcheck.js` output | "A model checker also tried every move from every reachable state of a small ledger: seventy-seven million transitions, no violations. It did not cover Reset, which is why that bug got through." |
+| 2:46 | README limits, then the app | "The data is synthetic and sign-in is not on yet. Next is a pilot with one real drive. Built with Claude Code." |
 
-## Rules for recording
-- Show real AWS (console + Function URL in the address bar). If it is not on screen, it does not count.
-- Never claim anything not in the README table. If a number is not re-runnable, do not say it.
-- Record the voice in one calm take per segment; subtitles on (judges often watch muted).
-- Test the YouTube link signed out before submitting.
+Spoken words: about 330, which is under three minutes at a calm pace.
 
-## Tone rules (AWS-style, calm, not cringe, not dull)
-- Pace: about 140 words per minute, one idea per sentence, short pauses after each number.
-- Order inside every segment: problem, what the system does, measured result. Same shape AWS uses in its own case studies.
-- Plain active verbs: "claims", "refuses", "reconciles", "redirects". No "revolutionary", "game-changing", "seamless", "powerful".
-- Every number is spoken once, with its unit and what it was measured on. Say "synthetic" out loud when data is synthetic.
-- Spend the last 15 seconds on limits. Engineers trust a builder who names what is not done.
-- Avoid pitch theatre: no rhetorical filler ("imagine a world"), no claims about impact on real shelters, since none were tested.
+## Do not say
+- "Fully secure", "never fails" or "zero bugs".
+- Any latency figure: the measured ones are from before the latest changes.
