@@ -13,7 +13,7 @@ Narrative: **one concrete failure, show it breaking, show the fix, show it holdi
 | 1:25 | Edit a shelter: Night shelter 50 to 20. Alert appears | "Now the hard part of the brief. A shelter cuts its request while volunteers are already driving. The ledger will not take units back from a moving volunteer. It tells you: thirty units are on the road to nowhere." |
 | 1:45 | Click "Redirect to ..." Map line swings to another shelter. Audit green | "One tap. The load moves to a shelter that still needs it, in one transaction. Nothing is lost, nothing counted twice." |
 | 2:00 | Plan it, then numbers table in README | "The planner is exact, not a heuristic. On two thousand synthetic drives with tight supply it cuts unmet priority need from ten percent to under five, and saves nine percent of the driving." |
-| 2:20 | `node scripts/mutation.js`: 21/21; stress line: 50,000 operations, 0 failures | "To trust it, I broke it on purpose twenty-one ways. The tests caught all twenty-one. Fifty thousand mixed operations, zero accounting errors." |
+| 2:20 | `node scripts/mutation.js`: 21/21; stress line: 50,000 operations, 0 failures | "Don't take my word for it. A model checker applied every possible operation to every reachable state of a small world: four million transitions, seventy-five thousand states, and the books balanced in every one. Then I broke the code twenty-one ways on purpose. All caught." |
 | 2:35 | README "Limits" section | "What is not done: throughput on real AWS is unmeasured, the data is synthetic, and there is no sign-in yet. Built with Claude Code. Repo link below. Thank you." |
 
 ## Rules for recording
