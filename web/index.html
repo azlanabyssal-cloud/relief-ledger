@@ -53,7 +53,7 @@
   <button id="reset" class="warn">Reset demo data</button>
 </div>
 
-<div class="path" aria-label="Suggested walkthrough"><b>Walkthrough</b><span>1 Run the concurrency test</span><span>2 Reduce a shelter's request</span><span>3 Redirect the in-transit units</span><span>4 Generate a dispatch plan</span></div>
+<div class="path" aria-label="Suggested walkthrough"><b>Walkthrough</b><span id="walkStress">1 Run the concurrency test</span><span>2 Reduce a shelter's request</span><span>3 Redirect the in-transit units</span><span>4 Generate a dispatch plan</span></div>
 <main>
   <section>
     <h2>Network (synthetic sites around Kurnool)</h2>
@@ -97,7 +97,7 @@
       <div><div class="big">77,826,240</div><div class="mute">state transitions checked exhaustively across 1,080,920 reachable ledger states. 0 violations. (<code>scripts/modelcheck.js</code>, small world, not a sample)</div></div>
       <div><div class="big">200 → 50</div><div class="mute">volunteers who tried vs. units that exist. A read-check-write tracker grants all 200 (20 of 20 trials).</div></div>
       <div><div class="big">21 / 21</div><div class="mute">deliberate rule-breaking bugs caught by the checks (<code>scripts/mutation.js</code>).</div></div>
-      <div class="next"><b>Next, in order</b><ol><li>Deploy and measure on AWS</li><li>Cognito sign-in, roles per coordinator / volunteer / shelter</li><li>Volunteer phone view, one-hand Claim</li><li>Change alerts from DynamoDB Streams</li><li>Pilot with one real drive</li></ol></div>
+      <div class="next"><b>Next, in order</b><ol><li>Cognito sign-in, roles per coordinator / volunteer / shelter</li><li>Volunteer phone view, one-hand Claim</li><li>Change alerts from DynamoDB Streams</li><li>Pilot with one real drive</li></ol></div>
     </div>
   </section>
 </main>
@@ -153,6 +153,7 @@ async function refresh() {
   try {
     S = await api('state');
     $('#stressPanel').hidden = !!S.publicDemo;
+    if (S.publicDemo && $('#walkStress')) { $('#walkStress').remove(); document.querySelectorAll('.path span').forEach((x, i) => { x.textContent = x.textContent.replace(/^\d+/, i + 1); }); }
     const a = S.audit;
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (no true concurrency)';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
