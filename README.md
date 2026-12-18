@@ -1,6 +1,6 @@
-# Kambali (కంబళి): every blanket, counted once
+# Relief Ledger: every blanket, counted once
 
-A ledger and planner for winter donation drives. Built for Winter Hacks 2026 (the "Blanket Run" brief): when two volunteers go for the same bundle, or a shelter changes its request mid-route, the counts stay right.
+A stock ledger and delivery planner for donation drives, first used for winter blankets. Built for Winter Hacks 2026 (the "Blanket Run" brief): when two volunteers go for the same bundle, or a shelter changes its request mid-route, the counts stay right.
 
 ## Judge this in 90 seconds
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`

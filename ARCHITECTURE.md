@@ -1,4 +1,4 @@
-# Kambali Run (కంబళి): whole-picture plan, 18 Dec 2026
+# Relief Ledger: whole-picture plan, 18 Dec 2026
 
 Contest facts (read from the event rules, 18 Dec): build window 17 Dec 8:00 to 20 Dec 23:59 IST; the repo history must match those dates; the demo video must show AWS; judges score only the repo, video and writeup; AI tools must be listed; fast-track is for 2028/2027 students (Azlan qualifies); the panel is mostly working engineers, so correctness and honesty beat buzzwords.
 

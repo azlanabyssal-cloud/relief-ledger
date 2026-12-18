@@ -60,4 +60,4 @@ http.createServer(async (req, res) => {
     }
     return send(res, 404, { error: 'not found' });
   } catch (e) { return send(res, 500, { error: String(e.message || e) }); }
-}).listen(Number(process.env.PORT) || 3000, () => console.log(`Kambali on http://localhost:${process.env.PORT || 3000} using ${be.name}`));
+}).listen(Number(process.env.PORT) || 3000, () => console.log(`Relief Ledger on http://localhost:${process.env.PORT || 3000} using ${be.name}`));
