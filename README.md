@@ -2,6 +2,20 @@
 
 A stock ledger and delivery planner for donation drives, first used for winter blankets. Built for Winter Hacks 2026 (the "Blanket Run" brief): when two volunteers go for the same bundle, or a shelter changes its request mid-route, the counts stay right.
 
+
+## Built for Winter Hacks 2026 (the "Blanket Run" brief)
+
+The brief asks for three things and names one hard part. Where each lives:
+
+| The brief says | In Relief Ledger |
+|---|---|
+| Show what each collection point has | Network map and stock per point, live (2 s refresh) |
+| Show what nearby shelters asked for | Shelter requests with delivered / in transit / requested bars |
+| Show which pickups volunteers claimed | Claims ledger with Delivered and Release actions |
+| **Hard part:** two volunteers claim the same bundle | Concurrency test: 200 at once, exactly the stock that exists is granted |
+| **Hard part:** a shelter's needs change mid-route | "Apply request change" reports units now in transit to nowhere; one tap redirects them |
+| Suggested stack: Amplify, Lambda, DynamoDB | Lambda handler + DynamoDB transactions built; Amplify hosting planned |
+
 ## Judge this in 90 seconds
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
