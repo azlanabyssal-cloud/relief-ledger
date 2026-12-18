@@ -8,7 +8,7 @@ import { DynamoDBDocumentClient, TransactWriteCommand, PutCommand, GetCommand, S
 
 export function connect({ endpoint = process.env.DDB_ENDPOINT, region = process.env.AWS_REGION || 'ap-south-1', table = process.env.TABLE || 'kambali' } = {}) {
   const raw = new DynamoDBClient({ region, ...(endpoint ? { endpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } } : {}) });
-  return { raw, doc: DynamoDBDocumentClient.from(raw), table };
+  return { raw, doc: DynamoDBDocumentClient.from(raw), table, local: Boolean(endpoint) };
 }
 
 // Creates the table only if it is missing. Never deletes anything, so booting against a real account is safe.
@@ -130,4 +130,15 @@ export async function reassign(db, claimId, newNeedId) {
     ]);
     return { ok: true };
   } catch (e) { if (isCancel(e)) return { ok: false, reason: 'that shelter no longer needs that many' }; throw e; }
+}
+
+// Demo reset on a real AWS table: delete every item but keep the table (never drop a real table).
+export async function clearItems(db) {
+  const { ScanCommand, DeleteCommand } = await import('@aws-sdk/lib-dynamodb');
+  let key;
+  do {
+    const r = await db.doc.send(new ScanCommand({ TableName: db.table, ProjectionExpression: 'pk', ExclusiveStartKey: key }));
+    await Promise.all(r.Items.map((i) => db.doc.send(new DeleteCommand({ TableName: db.table, Key: { pk: i.pk } }))));
+    key = r.LastEvaluatedKey;
+  } while (key);
 }

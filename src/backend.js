@@ -7,7 +7,8 @@ import * as ddb from './ledger-ddb.js';
 export const KM = { GPREC: { lat: 15.8281, lon: 78.0373 }, 'Budhwarpet': { lat: 15.8346, lon: 78.0451 }, 'Balaji Nagar': { lat: 15.8142, lon: 78.0545 }, 'Kallur': { lat: 15.7931, lon: 78.0211 }, 'Nandyal Road': { lat: 15.8575, lon: 78.0702 }, 'Bus stand': { lat: 15.8450, lon: 78.0120 } };
 
 export async function open() {
-  if (process.env.DDB_ENDPOINT) {
+  // DDB_ENDPOINT = DynamoDB Local; TABLE (set by the SAM template) = real DynamoDB in an AWS account.
+  if (process.env.DDB_ENDPOINT || process.env.TABLE) {
     const db = ddb.connect({ endpoint: process.env.DDB_ENDPOINT });
     await ddb.createTable(db);
     return { name: 'DynamoDB', ...wrapDdb(db) };
@@ -27,7 +28,7 @@ function wrapDdb(db) {
     addLot: (...a) => ddb.addLot(db, ...a), addNeed: (...a) => ddb.addNeed(db, ...a),
     claim: (...a) => ddb.claim(db, ...a), deliver: (...a) => ddb.deliver(db, ...a), release: (...a) => ddb.release(db, ...a),
     changeNeed: (...a) => ddb.changeNeed(db, ...a), reassign: (...a) => ddb.reassign(db, ...a), audit: () => ddb.audit(db),
-    snapshot: async () => view(await ddb.snapshot(db)), reset: () => ddb.resetTable(db),
+    snapshot: async () => view(await ddb.snapshot(db)), reset: () => (db.local ? ddb.resetTable(db) : ddb.clearItems(db)),
   };
 }
 function wrapMem(s) {

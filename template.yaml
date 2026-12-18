@@ -2,17 +2,36 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Relief Ledger - stock ledger and delivery planner for donation drives
 
+Parameters:
+  UrlAuth:
+    Type: String
+    Default: NONE
+    AllowedValues: [NONE, AWS_IAM]
+    Description: >
+      NONE = public demo URL so judges can open it in a browser. AWS_IAM = signed requests only (use this once
+      Cognito or a signing front end exists; a browser cannot call an AWS_IAM URL by itself).
+  MaxConcurrency:
+    Type: Number
+    Default: 25
+    Description: Hard cap on simultaneous executions. This is the throttle and the cost ceiling (Function URLs have no usage plans).
+
 Globals:
   Function:
     Runtime: nodejs22.x
     Timeout: 20
     MemorySize: 512
+    Environment:
+      Variables:
+        TABLE: !Ref Table
 
 Resources:
   Table:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
       KeySchema: [{ AttributeName: pk, KeyType: HASH }]
       StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
@@ -22,13 +41,79 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/lambda.handler
-      Environment:
-        Variables:
-          TABLE: !Ref Table
+      ReservedConcurrentExecutions: !Ref MaxConcurrency
       Policies:
-        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Version: '2012-10-17'
+          Statement:   # least privilege: only the actions the ledger uses, on this one table
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Scan, dynamodb:DescribeTable]
+              Resource: !GetAtt Table.Arn
       FunctionUrlConfig:
-        AuthType: NONE   # public demo URL; add Cognito before real use
+        AuthType: !Ref UrlAuth
+
+  AppLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AppFunction}
+      RetentionInDays: 14
+
+  AuditFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/audit-job.handler
+      ReservedConcurrentExecutions: 1
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:Scan, dynamodb:DescribeTable]
+              Resource: !GetAtt Table.Arn
+      Events:
+        Every5Min:
+          Type: Schedule
+          Properties: { Schedule: rate(5 minutes) }
+
+  AuditFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The ledger no longer reconciles (on hand + in transit + delivered != total donated). Treat as an incident.
+      Namespace: ReliefLedger
+      MetricName: AuditFailures
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching   # a silent audit job is also a failure
+
+  ThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Requests are being throttled at the concurrency cap.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref AppFunction }]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Function errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref AppFunction }]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
 
 Outputs:
   Url:
