@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // DynamoDB conditions cannot do arithmetic ("asked - claimed" is a syntax error), so each need keeps
 // a maintained `remaining` counter, updated in the same transaction as claimed/delivered.
 // The same ledger, on real DynamoDB. Each operation is ONE TransactWriteItems call whose
@@ -33,10 +34,18 @@ const isCancel = (e) => e.name === 'TransactionCanceledException';
 // On real DynamoDB, two transactions touching the same item at the same moment can be cancelled with
 // TransactionConflict (not a failed condition). That is "try again", not "you lost": retry with jitter.
 const isConflict = (e) => isCancel(e) && (e.CancellationReasons || []).some((r) => r.Code === 'TransactionConflict') && !(e.CancellationReasons || []).some((r) => r.Code === 'ConditionalCheckFailed');
+// Errors that mean "no verdict yet": the call may or may not have committed. Retrying is only safe because
+// every attempt of one logical write carries the same ClientRequestToken: DynamoDB treats a repeat of a
+// finished transaction with the same token as already done instead of applying it twice.
+const isTransient = (e) => ['TimeoutError', 'RequestTimeout', 'ThrottlingException', 'ProvisionedThroughputExceededException', 'InternalServerError', 'ServiceUnavailable', 'TransactionInProgressException'].includes(e.name) || ['ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(e.code);
 async function send(db, items) {
+  const token = randomUUID();
   for (let i = 0; ; i++) {
-    try { return await db.doc.send(new TransactWriteCommand({ TransactItems: items })); }
-    catch (e) { if (!isConflict(e) || i >= 12) throw e; await new Promise((r) => setTimeout(r, Math.random() * 20 * (i + 1))); }
+    try { return await db.doc.send(new TransactWriteCommand({ TransactItems: items, ClientRequestToken: token })); }
+    catch (e) {
+      if (!(isConflict(e) || isTransient(e)) || i >= 12) throw e;
+      await new Promise((r) => setTimeout(r, Math.random() * 20 * (i + 1)));
+    }
   }
 }
 
