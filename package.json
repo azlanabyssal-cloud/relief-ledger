@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/ledger.test.js test/planner.test.js",
+    "test": "node --test test/ledger.test.js test/planner.test.js test/ddb-race.test.js",
     "eval": "node scripts/simulate.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.1193.0"
   }
 }

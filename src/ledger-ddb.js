@@ -1,0 +1,82 @@
+// DynamoDB conditions cannot do arithmetic ("asked - claimed" is a syntax error), so each need keeps
+// a maintained `remaining` counter, updated in the same transaction as claimed/delivered.
+// The same ledger, on real DynamoDB. Each operation is ONE TransactWriteItems call whose
+// conditions are the same checks as src/ledger.js, so the database (not our code) decides who wins
+// a race. Works unchanged against DynamoDB Local (no account) and against AWS.
+import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, TransactWriteCommand, PutCommand, GetCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+
+export function connect({ endpoint = process.env.DDB_ENDPOINT, region = process.env.AWS_REGION || 'ap-south-1', table = process.env.TABLE || 'kambali' } = {}) {
+  const raw = new DynamoDBClient({ region, ...(endpoint ? { endpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } } : {}) });
+  return { raw, doc: DynamoDBDocumentClient.from(raw), table };
+}
+
+export async function createTable(db) {
+  try { await db.raw.send(new DeleteTableCommand({ TableName: db.table })); } catch { /* not there yet */ }
+  await db.raw.send(new CreateTableCommand({ TableName: db.table, BillingMode: 'PAY_PER_REQUEST', KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }], AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }] }));
+  for (;;) { const d = await db.raw.send(new DescribeTableCommand({ TableName: db.table })); if (d.Table.TableStatus === 'ACTIVE') return; await new Promise((r) => setTimeout(r, 100)); }
+}
+
+const put = (db, item) => db.doc.send(new PutCommand({ TableName: db.table, Item: item }));
+export const addLot = (db, id, point, type, qty) => put(db, { pk: `lot#${id}`, id, point, type, available: qty, total: qty, v: 0 });
+export const addNeed = (db, id, shelter, type, asked) => put(db, { pk: `need#${id}`, id, shelter, type, asked, remaining: asked, claimed: 0, delivered: 0, v: 0 });
+const get = async (db, pk) => (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk }, ConsistentRead: true }))).Item;
+
+const isCancel = (e) => e.name === 'TransactionCanceledException';
+
+export async function claim(db, claimId, volunteer, lotId, needId, qty) {
+  if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  const [lot, need] = await Promise.all([get(db, `lot#${lotId}`), get(db, `need#${needId}`)]);
+  if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
+  if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
+  try {
+    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+      { Update: { TableName: db.table, Key: { pk: `lot#${lotId}` }, UpdateExpression: 'SET available = available - :q, v = v + :one', ConditionExpression: 'available >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
+      { Update: { TableName: db.table, Key: { pk: `need#${needId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
+      { Put: { TableName: db.table, Item: { pk: `claim#${claimId}`, id: claimId, volunteer, lotId, needId, qty, state: 'claimed' }, ConditionExpression: 'attribute_not_exists(pk)' } },
+    ] }));
+    return { ok: true };
+  } catch (e) {
+    if (!isCancel(e)) throw e;
+    const r = e.CancellationReasons || [];
+    return { ok: false, reason: r[0]?.Code === 'ConditionalCheckFailed' ? 'lot no longer has that many' : r[1]?.Code === 'ConditionalCheckFailed' ? 'shelter no longer needs that many' : 'duplicate claim id' };
+  }
+}
+
+export async function deliver(db, claimId) {
+  const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
+  try {
+    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :d', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':d': 'delivered', ':c': 'claimed' } } },
+      { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+    ] }));
+    return { ok: true };
+  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
+}
+
+export async function release(db, claimId) {
+  const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
+  try {
+    await db.doc.send(new TransactWriteCommand({ TransactItems: [
+      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :r', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':r': 'released', ':c': 'claimed' } } },
+      { Update: { TableName: db.table, Key: { pk: `lot#${c.lotId}` }, UpdateExpression: 'SET available = available + :q, v = v + :one', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+      { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+    ] }));
+    return { ok: true };
+  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
+}
+
+// Same audit as the in-memory ledger, read from the database: units neither created nor lost.
+export async function audit(db) {
+  const items = []; let key;
+  do { const r = await db.doc.send(new ScanCommand({ TableName: db.table, ExclusiveStartKey: key, ConsistentRead: true })); items.push(...r.Items); key = r.LastEvaluatedKey; } while (key);
+  const problems = []; const s = { lotTotal: 0, available: 0, claimed: 0, delivered: 0 }; const open = new Map();
+  for (const v of items) {
+    if (v.pk.startsWith('lot#')) { s.lotTotal += v.total; s.available += v.available; if (v.available < 0) problems.push(`${v.pk} negative`); }
+    if (v.pk.startsWith('need#')) { s.claimed += v.claimed; s.delivered += v.delivered; if (v.claimed + v.delivered > v.asked) problems.push(`${v.pk} over-claimed`); }
+    if (v.pk.startsWith('claim#') && v.state === 'claimed') open.set(v.needId, (open.get(v.needId) || 0) + v.qty);
+  }
+  if (s.available + s.claimed + s.delivered !== s.lotTotal) problems.push('units not conserved');
+  for (const v of items) if (v.pk.startsWith('need#') && (open.get(v.id) || 0) !== v.claimed) problems.push(`${v.pk} claims do not add up`);
+  return { ok: problems.length === 0, problems, ...s };
+}
