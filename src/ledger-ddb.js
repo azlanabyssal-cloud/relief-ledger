@@ -30,6 +30,7 @@ export const addLot = (db, id, point, type, qty) => put(db, { pk: `lot#${id}`, i
 export const addNeed = (db, id, shelter, type, asked) => put(db, { pk: `need#${id}`, id, shelter, type, asked, remaining: asked, claimed: 0, delivered: 0, v: 0 });
 const get = async (db, pk) => (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk }, ConsistentRead: true }))).Item;
 
+const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === volunteer && c.lotId === lotId && c.needId === needId && c.qty === qty;
 const isCancel = (e) => e.name === 'TransactionCanceledException';
 // On real DynamoDB, two transactions touching the same item at the same moment can be cancelled with
 // TransactionConflict (not a failed condition). That is "try again", not "you lost": retry with jitter.
@@ -52,6 +53,8 @@ async function send(db, items) {
 export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
 export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Date.now(), ttlMs = CLAIM_TTL_MS) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  const prior = await get(db, `claim#${claimId}`);
+  if (prior) return sameClaim(prior, volunteer, lotId, needId, qty) ? { ok: true, duplicate: true } : { ok: false, reason: 'duplicate claim id' };
   const [lot, need] = await Promise.all([get(db, `lot#${lotId}`), get(db, `need#${needId}`)]);
   if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
   if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
@@ -65,32 +68,43 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
   } catch (e) {
     if (!isCancel(e)) throw e;
     const r = e.CancellationReasons || [];
+    const again = await get(db, `claim#${claimId}`);   // a twin request of ours may have won a moment ago
+    if (again && sameClaim(again, volunteer, lotId, needId, qty)) return { ok: true, duplicate: true };
     return { ok: false, reason: r[0]?.Code === 'ConditionalCheckFailed' ? 'lot no longer has that many' : r[1]?.Code === 'ConditionalCheckFailed' ? 'shelter no longer needs that many' : 'duplicate claim id' };
   }
 }
 
-export async function deliver(db, claimId) {
-  const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
-  try {
-    await send(db, [
-      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :d', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':d': 'delivered', ':c': 'claimed' } } },
-      { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-    ]);
-    return { ok: true };
-  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
+// A claim can be redirected (reassign changes its needId) at the same moment someone delivers or releases it.
+// The counters to update depend on which shelter the claim points at, so the claim write must also be
+// conditional on needId being what we read; if it moved, read again and retry. (A soak test found this race:
+// without the needId condition a release could credit the OLD shelter's counters after a redirect.)
+async function onClaim(db, claimId, build) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
+    try { await send(db, build(c)); return { ok: true }; }
+    catch (e) {
+      if (!isCancel(e)) throw e;
+      const again = await get(db, `claim#${claimId}`);
+      if (again && again.state === 'claimed' && again.needId !== c.needId) continue;   // it moved under us: retry
+      return { ok: false, reason: 'not in claimed state' };
+    }
+  }
+  return { ok: false, reason: 'claim kept moving; try again' };
 }
 
-export async function release(db, claimId) {
-  const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
-  try {
-    await send(db, [
-      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :r', ConditionExpression: '#s = :c', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':r': 'released', ':c': 'claimed' } } },
-      { Update: { TableName: db.table, Key: { pk: `lot#${c.lotId}` }, UpdateExpression: 'SET available = available + :q, v = v + :one', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-      { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-    ]);
-    return { ok: true };
-  } catch (e) { if (isCancel(e)) return { ok: false, reason: 'not in claimed state' }; throw e; }
-}
+const withTable = (db, item) => { item.Update.TableName = db.table; return item; };
+const claimGuard = (claimId, c, to) => ({ Update: { TableName: null, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :to', ConditionExpression: '#s = :c AND needId = :n', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':to': to, ':c': 'claimed', ':n': c.needId } } });
+
+export const deliver = (db, claimId) => onClaim(db, claimId, (c) => [
+  withTable(db, claimGuard(claimId, c, 'delivered')),
+  { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+]);
+
+export const release = (db, claimId) => onClaim(db, claimId, (c) => [
+  withTable(db, claimGuard(claimId, c, 'released')),
+  { Update: { TableName: db.table, Key: { pk: `lot#${c.lotId}` }, UpdateExpression: 'SET available = available + :q, v = v + :one', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+  { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, remaining = remaining + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
+]);
 
 // Same audit as the in-memory ledger, read from the database: units neither created nor lost.
 export async function audit(db) {

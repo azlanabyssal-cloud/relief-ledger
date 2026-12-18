@@ -76,3 +76,24 @@ test('race: redirecting the same claim to two shelters at once: only one redirec
     assert.ok((await audit(db)).ok, `round ${round}: audit`);
   }
 });
+
+test('idempotent retry on DynamoDB: 50 concurrent identical requests with one claim id take stock exactly once', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  await createTable(db);
+  await addLot(db, 'L1', 'P', 'blanket', 10); await addNeed(db, 'N1', 'S', 'blanket', 10);
+  const rs = await Promise.all(Array.from({ length: 50 }, () => claim(db, 'same', 'v', 'L1', 'N1', 3)));
+  assert.equal(rs.filter((r) => r.ok).length, 50, 'every copy of the request is told yes');
+  const snap = await db.doc.send(new (await import('@aws-sdk/lib-dynamodb')).GetCommand({ TableName: db.table, Key: { pk: 'lot#L1' }, ConsistentRead: true }));
+  assert.equal(snap.Item.available, 7, 'stock taken once');
+  assert.ok((await audit(db)).ok);
+});
+
+test('race: redirecting a claim while it is delivered or released keeps every shelter counter right (found by the soak test)', { skip: !up && 'DynamoDB Local not running' }, async () => {
+  for (let round = 0; round < 40; round++) {
+    await createTable(db);
+    await addLot(db, 'L1', 'P', 'blanket', 20); await addNeed(db, 'N1', 'A', 'blanket', 10); await addNeed(db, 'N2', 'B', 'blanket', 10); await addNeed(db, 'N3', 'C', 'blanket', 10);
+    await claim(db, 'c', 'v', 'L1', 'N1', 4);
+    await Promise.all([reassign(db, 'c', 'N2'), round % 2 ? release(db, 'c') : deliver(db, 'c'), reassign(db, 'c', 'N3')]);
+    const a = await audit(db);
+    assert.ok(a.ok, `round ${round}: ${a.problems.join('; ')}`);
+  }
+});

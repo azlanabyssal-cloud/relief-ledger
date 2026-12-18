@@ -17,6 +17,8 @@
 | Write commits but the reply is lost (timeout) | Retry reuses one `ClientRequestToken`, so DynamoDB does not apply it twice; the caller is told the truth | `scripts/chaos.js` (with a control that fails when the token is removed) |
 | Malformed request: bad JSON, wrong types, string quantity, array body, 200 KB body, unknown route or method | 400 or 404 with a reason, never a crash or a 500; stock unchanged | `test/api.test.js` (includes a real server process that must stay alive) |
 | Hostile volunteer name (script tag) | Stored as data (max 40 chars), escaped on output | `test/api.test.js` |
+| Client retries a claim after a lost reply or a throttle (429) | The page sends one claim id for all attempts; the ledger answers a repeat with yes and takes stock once. The page backs off with jitter | `ledger.test.js`, `ddb-race.test.js` (50 identical concurrent requests take stock once) |
+| A claim is redirected while being delivered or released | The claim write is conditional on the shelter it points at; on a mismatch it re-reads and retries, so no shelter counter is credited wrongly | `ddb-race.test.js` (40 rounds), `scripts/soak.js` |
 | Server restarts against existing data | Seeds only if the table is empty | `src/app.js` |
 | Demo reset on a real table | Deletes items, never the table | `clearItems()` in `ledger-ddb.js` |
 

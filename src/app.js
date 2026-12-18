@@ -56,11 +56,11 @@ export async function handle(method, pathname, b = {}) {
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });
     if (pathname === '/api/seed') { await seed(); return json(200, await state()); }
-    if (pathname === '/api/claim' && !(isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))) return bad('claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters');
+    if (pathname === '/api/claim' && !((b.id === undefined || isId(b.id)) && isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))) return bad('claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters');
     if ((pathname === '/api/deliver' || pathname === '/api/release') && !isId(b.claim)) return bad('claim id required');
     if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need))) return bad('claim and need ids required');
     if (pathname === '/api/need' && !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000)) return bad('need id and asked (whole number >= 0) required');
-    if (pathname === '/api/claim') return json(200, await be.claim(`c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
+    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
     if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));

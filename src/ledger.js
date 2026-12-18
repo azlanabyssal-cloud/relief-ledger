@@ -16,9 +16,14 @@ export function addNeed(store, id, shelter, type, asked) { store.put(needKey(id)
 // still has the units and the need still wants them. Otherwise nothing changes and the caller gets
 // the reason, so the app can re-plan instead of sending someone to an empty shelf.
 // ttlMs: a volunteer who vanishes must not hold stock forever. Default 2 hours; sweep() hands expired claims back.
+export const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === volunteer && c.lotId === lotId && c.needId === needId && c.qty === qty;
 export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
 export function claim(store, claimId, volunteer, lotId, needId, qty, now = Date.now(), ttlMs = CLAIM_TTL_MS) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  // Idempotent retry: the same claim id with the same details is the SAME request arriving again (a lost
+  // reply, a client retry), so answer yes again without taking stock twice. Different details = refused.
+  const prior = store.get(claimKey(claimId));
+  if (prior) return sameClaim(prior, volunteer, lotId, needId, qty) ? { ok: true, duplicate: true } : { ok: false, reason: 'duplicate claim id' };
   const lot = store.get(lotKey(lotId));
   const need = store.get(needKey(needId));
   if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };

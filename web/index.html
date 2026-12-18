@@ -105,7 +105,21 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const api = (p, body) => fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+// Retries with exponential backoff and jitter on throttling (429), server trouble (502/503/504) and network
+// errors. Only reads and claims are retried: a claim carries one client-made id for all its attempts, so the
+// ledger answers a repeat instead of taking stock twice.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function api(p, body) {
+  if (p === 'claim' && body && !body.id) body = { ...body, id: 'w' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) };
+  const retry = !body || p === 'claim';
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+      if (retry && [429, 502, 503, 504].includes(r.status) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
+      return await r.json();
+    } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'network error: try again' }; await sleep(Math.random() * 100 * 2 ** i); }
+  }
+}
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let S = null, lastPlan = null, busy = false;
 const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };

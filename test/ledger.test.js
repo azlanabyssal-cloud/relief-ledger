@@ -29,7 +29,8 @@ test('item types must match', () => {
 test('reusing a claim id cannot double-take stock', () => {
   const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
   assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 3).ok, true);
-  assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 3).ok, false);
+  assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 3).duplicate, true);   // a repeat is answered, not applied again
+  assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 5).ok, false);          // same id, different details: refused
   assert.equal(s.get(lotKey('L1')).available, 7);
 });
 
@@ -137,7 +138,7 @@ test('edge: unknown ids, zero, negative, fractional and over-stock claims are re
 test('edge: the same claim id sent twice (a retried request) grants only once', () => {
   const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 5); addNeed(s, 'N1', 'S', 'blanket', 9);
   assert.equal(claim(s, 'dup', 'v', 'L1', 'N1', 2).ok, true);
-  assert.equal(claim(s, 'dup', 'v', 'L1', 'N1', 2).ok, false);
+  assert.equal(claim(s, 'dup', 'v', 'L1', 'N1', 2).duplicate, true);
   assert.equal(s.get(lotKey('L1')).available, 3);
 });
 
@@ -178,4 +179,16 @@ test('expiry: a claim whose volunteer vanished is handed back by sweep; others a
   assert.equal(s.get(lotKey('L1')).available, 10 - 2 - 1);   // 3 came back
   assert.equal(audit(s).ok, true);
   assert.deepEqual(sweep(s, t0 + 5000), { released: 0 });     // running it again changes nothing
+});
+
+test('idempotent retry: the same claim id with the same details answers yes again and takes stock once', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
+  assert.deepEqual(claim(s, 'k1', 'v', 'L1', 'N1', 3), { ok: true });
+  assert.deepEqual(claim(s, 'k1', 'v', 'L1', 'N1', 3), { ok: true, duplicate: true });
+  assert.equal(s.get(lotKey('L1')).available, 7);                 // 3 taken once, not twice
+  assert.equal(claim(s, 'k1', 'v', 'L1', 'N1', 4).ok, false);     // same id, different quantity: refused
+  assert.equal(claim(s, 'k1', 'other', 'L1', 'N1', 3).ok, false); // same id, different volunteer: refused
+  deliver(s, 'k1');
+  assert.equal(claim(s, 'k1', 'v', 'L1', 'N1', 3).duplicate, true); // still answers truthfully after delivery
+  assert.equal(audit(s).ok, true);
 });
