@@ -16,6 +16,8 @@ The brief asks for three things and names one hard part. Where each lives:
 | **Hard part:** a shelter's needs change mid-route | "Apply request change" reports units now in transit to nowhere; one tap redirects them |
 | Suggested stack: Amplify, Lambda, DynamoDB | Lambda handler + DynamoDB transactions built; Amplify hosting planned |
 
+![Architecture](docs/architecture.svg)
+
 ## Judge this in 90 seconds
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
