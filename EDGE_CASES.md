@@ -1,0 +1,24 @@
+# Edge cases: what happens, and where it is checked
+
+| Case | Behaviour | Checked in |
+|---|---|---|
+| Two volunteers claim the last unit | One granted, one refused, atomically | `test/ddb-race.test.js`, `scripts/loadtest.js` |
+| Unknown lot or shelter id | Refused, nothing changes | `ledger.test.js` (edge: unknown ids...) |
+| Quantity 0, negative, fractional, NaN | Refused | same, plus mutation "accepts zero or fractional" |
+| More than the lot holds / the shelter still needs | Refused | same, `scripts/modelcheck.js` |
+| Item mismatch (jackets to a blanket request) | Refused, also on redirect | mutation tests for claim and reassign |
+| Same claim id sent twice (client retry) | Granted once | `ledger.test.js` (edge: same claim id...) |
+| Delivering or releasing twice, or an unknown claim | Refused | `ledger.test.js` (edge: delivering...), mutation tests |
+| Shelter cuts request below what is already committed | Clamped to the committed amount; surplus reported, no stock taken back | `ledger.test.js` (edge: cut below...) |
+| Shelter raises request after being full | New claims allowed again | `ledger.test.js` (edge: wants more later) |
+| Redirect where the new shelter is full or another item | Refused, nothing moves | `ledger.test.js` reassign tests |
+| DynamoDB `TransactionConflict` on a hot item | Retried up to 12 times with jitter; not mistaken for "lost" | `ledger-ddb.js` `send()`; **untested on real AWS** |
+| Server restarts against existing data | Seeds only if the table is empty | `src/app.js` |
+| Demo reset on a real table | Deletes items, never the table | `clearItems()` in `ledger-ddb.js` |
+
+## Known gaps (stated, not hidden)
+- No claim expiry: a volunteer who vanishes keeps units claimed until someone releases them. (Planned: `expiresAt` plus a sweep.)
+- No identity: any caller can claim as any volunteer name. (Planned: Cognito.)
+- Public demo URL has no authentication; protected only by a concurrency cap. Synthetic data only.
+- Units are whole numbers of one item type per shelter request; mixed bundles are modelled as separate requests.
+- Planner distances are straight-line, not road distance.

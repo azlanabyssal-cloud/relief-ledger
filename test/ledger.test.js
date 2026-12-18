@@ -123,3 +123,44 @@ test('the audit flags a shelter holding more than it asked for, even when total 
   const a = audit(s);
   assert.equal(a.ok, false); assert.ok(a.problems.some((p) => /over-claimed/.test(p)));
 });
+
+// Edge cases (each one is a row in EDGE_CASES.md)
+test('edge: unknown ids, zero, negative, fractional and over-stock claims are refused and change nothing', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 5); addNeed(s, 'N1', 'S', 'blanket', 9);
+  const before = JSON.stringify([...s.items]);
+  for (const [id, lot, need, q] of [['a', 'LX', 'N1', 1], ['b', 'L1', 'NX', 1], ['c', 'L1', 'N1', 0], ['d', 'L1', 'N1', -2], ['e', 'L1', 'N1', 1.5], ['f', 'L1', 'N1', 6], ['g', 'L1', 'N1', NaN]]) {
+    assert.equal(claim(s, id, 'v', lot, need, q).ok, false, `${id} should be refused`);
+  }
+  assert.equal(JSON.stringify([...s.items]), before);
+});
+
+test('edge: the same claim id sent twice (a retried request) grants only once', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 5); addNeed(s, 'N1', 'S', 'blanket', 9);
+  assert.equal(claim(s, 'dup', 'v', 'L1', 'N1', 2).ok, true);
+  assert.equal(claim(s, 'dup', 'v', 'L1', 'N1', 2).ok, false);
+  assert.equal(s.get(lotKey('L1')).available, 3);
+});
+
+test('edge: delivering or releasing an unknown claim is refused; double delivery is refused', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 5); addNeed(s, 'N1', 'S', 'blanket', 9);
+  assert.equal(deliver(s, 'ghost').ok, false); assert.equal(release(s, 'ghost').ok, false);
+  claim(s, 'a', 'v', 'L1', 'N1', 2);
+  assert.equal(deliver(s, 'a').ok, true); assert.equal(deliver(s, 'a').ok, false);
+  assert.equal(audit(s).ok, true);
+});
+
+test('edge: a request cut below what is already committed is clamped, never negative', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 20); addNeed(s, 'N1', 'S', 'blanket', 10);
+  claim(s, 'a', 'v', 'L1', 'N1', 6); deliver(s, 'a'); claim(s, 'b', 'v', 'L1', 'N1', 3);
+  const r = changeNeed(s, 'N1', 0);
+  assert.equal(r.applied, 9); assert.equal(r.surplus, 9);
+  assert.equal(audit(s).ok, true);
+});
+
+test('edge: a shelter that wants more later can be claimed again after releases', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 4);
+  claim(s, 'a', 'v', 'L1', 'N1', 4); assert.equal(claim(s, 'b', 'v', 'L1', 'N1', 1).ok, false);
+  changeNeed(s, 'N1', 8); assert.equal(claim(s, 'b', 'v', 'L1', 'N1', 4).ok, true);
+  release(s, 'a'); assert.equal(claim(s, 'c', 'v', 'L1', 'N1', 4).ok, true);
+  assert.equal(audit(s).ok, true);
+});
