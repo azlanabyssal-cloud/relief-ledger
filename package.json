@@ -1,0 +1,10 @@
+{
+  "name": "kambali-run",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/ledger.test.js test/planner.test.js",
+    "eval": "node scripts/simulate.js"
+  }
+}

@@ -1,0 +1,84 @@
+// The stock ledger for a blanket drive. Three kinds of record:
+//   lot:   `available` units of one item type at one collection point
+//   need:  a shelter's request for one item type: `asked`, `claimed`, `delivered`
+//   claim: a volunteer has taken `qty` from a lot to carry to a need
+// The rule that makes it trustworthy: every change is ONE conditional transaction, so two
+// volunteers racing for the same bundle cannot both win, and no count can go below zero.
+
+export const lotKey = (id) => `lot#${id}`;
+export const needKey = (id) => `need#${id}`;
+export const claimKey = (id) => `claim#${id}`;
+
+export function addLot(store, id, point, type, qty) { store.put(lotKey(id), { id, point, type, available: qty, total: qty, v: 0 }); }
+export function addNeed(store, id, shelter, type, asked) { store.put(needKey(id), { id, shelter, type, asked, claimed: 0, delivered: 0, v: 0 }); }
+
+// Volunteer takes `qty` from a lot for a need. Succeeds only if, at the instant of writing, the lot
+// still has the units and the need still wants them. Otherwise nothing changes and the caller gets
+// the reason, so the app can re-plan instead of sending someone to an empty shelf.
+export function claim(store, claimId, volunteer, lotId, needId, qty) {
+  if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  const lot = store.get(lotKey(lotId));
+  const need = store.get(needKey(needId));
+  if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
+  if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
+  const r = store.transact([
+    { key: lotKey(lotId), check: (l) => l && l.available >= qty, apply: (l) => ({ ...l, available: l.available - qty, v: l.v + 1 }) },
+    { key: needKey(needId), check: (n) => n && n.asked - n.claimed - n.delivered >= qty, apply: (n) => ({ ...n, claimed: n.claimed + qty, v: n.v + 1 }) },
+    { key: claimKey(claimId), check: (c) => c === undefined, apply: () => ({ id: claimId, volunteer, lotId, needId, qty, state: 'claimed' }) },
+  ]);
+  if (r.ok) return { ok: true };
+  return { ok: false, reason: r.failed.startsWith('lot') ? 'lot no longer has that many' : r.failed.startsWith('need') ? 'shelter no longer needs that many' : 'duplicate claim id' };
+}
+
+// Delivered: the units leave `claimed` and become `delivered`.
+export function deliver(store, claimId) {
+  const c = store.get(claimKey(claimId));
+  if (!c) return { ok: false, reason: 'unknown claim' };
+  return store.transact([
+    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'delivered' }) },
+    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, delivered: n.delivered + c.qty, v: n.v + 1 }) },
+  ]);
+}
+
+// Release: a volunteer drops out or a claim expires. Units go back to the lot and to the need.
+export function release(store, claimId) {
+  const c = store.get(claimKey(claimId));
+  if (!c) return { ok: false, reason: 'unknown claim' };
+  return store.transact([
+    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'released' }) },
+    { key: lotKey(c.lotId), check: (l) => !!l, apply: (l) => ({ ...l, available: l.available + c.qty, v: l.v + 1 }) },
+    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, v: n.v + 1 }) },
+  ]);
+}
+
+// A shelter changes its request mid-route. We never silently take units away from a volunteer who
+// is already driving: the need can only shrink down to what is already committed, and the
+// difference is reported as `surplus` so the planner can send those units to another shelter.
+export function changeNeed(store, needId, newAsked) {
+  const n = store.get(needKey(needId));
+  if (!n) return { ok: false, reason: 'unknown need' };
+  const committed = n.claimed + n.delivered;
+  const applied = Math.max(newAsked, committed);
+  const r = store.transact([{ key: needKey(needId), check: (x) => x && x.v === n.v, apply: (x) => ({ ...x, asked: applied, v: x.v + 1 }) }]);
+  if (!r.ok) return changeNeed(store, needId, newAsked); // someone else wrote first: re-read and retry
+  return { ok: true, applied, surplus: Math.max(0, committed - newAsked) };
+}
+
+// The invariant that must hold at every moment: units are neither created nor lost.
+export function audit(store) {
+  const problems = [];
+  const sums = { lotTotal: 0, available: 0, claimed: 0, delivered: 0 };
+  const byNeedClaims = new Map();
+  for (const [k, v] of store.items) {
+    if (k.startsWith('lot#')) { sums.lotTotal += v.total; sums.available += v.available; if (v.available < 0) problems.push(`${k} negative`); }
+    if (k.startsWith('need#')) {
+      sums.claimed += v.claimed; sums.delivered += v.delivered;
+      if (v.claimed < 0 || v.delivered < 0) problems.push(`${k} negative`);
+      if (v.claimed + v.delivered > v.asked) problems.push(`${k} over-claimed`);
+    }
+    if (k.startsWith('claim#') && v.state === 'claimed') byNeedClaims.set(v.needId, (byNeedClaims.get(v.needId) || 0) + v.qty);
+  }
+  if (sums.available + sums.claimed + sums.delivered !== sums.lotTotal) problems.push('units not conserved');
+  for (const [k, v] of store.items) if (k.startsWith('need#') && (byNeedClaims.get(v.id) || 0) !== v.claimed) problems.push(`${k} claims do not add up`);
+  return { ok: problems.length === 0, problems, ...sums };
+}

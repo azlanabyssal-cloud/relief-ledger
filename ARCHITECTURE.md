@@ -1,0 +1,50 @@
+# Kambali Run (కంబళి): whole-picture plan, 18 Dec 2026
+
+Contest facts (read from the event rules, 18 Dec): build window 17 Dec 8:00 to 20 Dec 23:59 IST; the repo history must match those dates; the demo video must show AWS; judges score only the repo, video and writeup; AI tools must be listed; fast-track is for 2028/2027 students (Azlan qualifies); the panel is mostly working engineers, so correctness and honesty beat buzzwords.
+
+## 1. Problem (the contest's own "Blanket Run" brief)
+A volunteer group has donated blankets and jackets spread over collection points. Shelters ask for specific things. Volunteers claim pickups. Stock goes wrong when **two volunteers claim the same bundle** or **a shelter's need changes mid-route**.
+
+**Person and moment:** an NSS/volunteer coordinator on a cold night with a car boot of blankets and three shelter calls coming in. [Real quote needed: one question to GPREC's NSS programme officer, see section 8.]
+
+## 2. Solution in one line
+One trustworthy ledger (nothing double-claimed, nothing lost), a planner that sends the right units to the right shelter with the least distance, and an AI step that only turns messy messages into structured requests.
+
+## 3. The three parts and how each is proven
+| Part | What it does | How it is checked | Status |
+|---|---|---|---|
+| Ledger (`src/ledger.js`) | Every claim, delivery, release and need change is ONE conditional transaction | 8 tests: race for the last units, no over-claim, units conserved, audit catches corruption, 50 random interleavings x 600 steps | **built, passing** |
+| Planner | Min-cost flow: first maximise priority-weighted need met, then minimise km | Measured against a greedy nearest-first baseline on 1,000 synthetic drives; report unmet need and km | not built |
+| Parser | Bedrock Nova turns "20 blankets, 5 kids jackets, tonight" into a structured need. Code verifies every quoted phrase exists in the message; if not, the field is shown for a human to confirm | Accuracy on 30 hand-written messages (English, Telugu, mixed), reported with the misses | not built |
+
+**Rule that matches how AWS judges think:** the model reads language; deterministic code decides stock and assignments. The model can never move a unit.
+
+## 4. AWS architecture (all in one CDK or Amplify repo)
+- **Amplify Hosting + Cognito:** coordinator and volunteer sign-in, one web page.
+- **API Gateway + Lambda:** `claim`, `deliver`, `release`, `change-need`, `plan`.
+- **DynamoDB with TransactWriteItems:** the ledger. Same conditions as `store.js`; only the adapter changes.
+- **DynamoDB Streams to Lambda to SNS:** when a need changes mid-route, volunteers already carrying that item are alerted.
+- **EventBridge Scheduler:** claims not delivered in 45 minutes are released automatically.
+- **Step Functions:** pickup, deliver, confirm workflow with a timeout path (visible going green in the video).
+- **Bedrock (Nova):** the parser only.
+- **CloudWatch:** the "stock conserved" audit as a scheduled alarm.
+8 to 9 services, each doing a job the ledger needs. Cut if short on time: Step Functions first, then SNS.
+
+## 5. Feasibility (2.5 days, 2 people)
+- Done: ledger and tests (Azlan, local, no AWS account needed).
+- Sat morning: planner + simulation table. Sat afternoon: web page on the local store. Sat night: deploy.
+- Sun: video, writeup, submit when the form opens at 08:00 (do not wait for midnight).
+- Cut list in order: Step Functions, SNS alerts, parser, Cognito (use a coordinator code).
+- Hard dependency: an AWS account. Without it the video cannot show AWS, and the entry is invalid. Local emulation (LocalStack, SAM) is allowed but weaker.
+
+## 6. Long-term value (honest)
+The same ledger fits any drive where donations meet requests: winter blankets now, school kits, flood relief, Ramzan food kits. A GPREC NSS unit can reuse it every year. No claim of real users until someone uses it; the writeup will say "tested on synthetic drives".
+
+## 7. Risks
+1. No AWS account yet (card needed from Azlan). 2. Credit is $25 for the team, plus up to $200 for a new account. 3. The idea is one of six on the contest page, so depth and honesty must carry it. 4. Planner is v1: no vehicle routing, only supply-to-need flow and bundling by capacity.
+
+## 8. Only Azlan can do
+AWS account and credit code; Builder Center student verification (Ranjith too); ask the NSS officer one question (what goes wrong when two volunteers take the same stock?) and quote the answer with permission; upload the video; press submit.
+
+## 9. Tools used (required in the writeup)
+Claude Code for pair programming and test review. Every line must be explainable by the team.

@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Store } from '../src/store.js';
+import { addLot, addNeed, claim, deliver, release, changeNeed, audit, needKey, lotKey } from '../src/ledger.js';
+
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+test('two volunteers racing for the last 5 blankets: exactly one wins', () => {
+  const s = new Store(); addLot(s, 'L1', 'GPREC', 'blanket', 5); addNeed(s, 'N1', 'Shelter A', 'blanket', 10); addNeed(s, 'N2', 'Shelter B', 'blanket', 10);
+  const a = claim(s, 'c1', 'ravi', 'L1', 'N1', 5);
+  const b = claim(s, 'c2', 'sita', 'L1', 'N2', 5);
+  assert.equal(a.ok, true); assert.equal(b.ok, false); assert.match(b.reason, /lot no longer/);
+  assert.equal(audit(s).ok, true);
+});
+
+test('cannot claim more than the shelter still needs, or a zero/negative/fractional amount', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 50); addNeed(s, 'N1', 'S', 'blanket', 4);
+  assert.equal(claim(s, 'c1', 'v', 'L1', 'N1', 5).ok, false);
+  for (const q of [0, -1, 1.5, NaN]) assert.equal(claim(s, 'c', 'v', 'L1', 'N1', q).ok, false);
+  assert.equal(claim(s, 'c2', 'v', 'L1', 'N1', 4).ok, true);
+  assert.equal(audit(s).ok, true);
+});
+
+test('item types must match', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'jacket', 5); addNeed(s, 'N1', 'S', 'blanket', 5);
+  assert.equal(claim(s, 'c1', 'v', 'L1', 'N1', 1).ok, false);
+});
+
+test('reusing a claim id cannot double-take stock', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
+  assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 3).ok, true);
+  assert.equal(claim(s, 'same', 'v', 'L1', 'N1', 3).ok, false);
+  assert.equal(s.get(lotKey('L1')).available, 7);
+});
+
+test('release puts units back; deliver moves them to delivered; no double release or deliver', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
+  claim(s, 'c1', 'v', 'L1', 'N1', 4); claim(s, 'c2', 'v', 'L1', 'N1', 3);
+  assert.equal(release(s, 'c1').ok, true); assert.equal(release(s, 'c1').ok, false);
+  assert.equal(deliver(s, 'c2').ok, true); assert.equal(deliver(s, 'c2').ok, false);
+  assert.equal(release(s, 'c2').ok, false); // already delivered, cannot be taken back
+  const n = s.get(needKey('N1')); assert.deepEqual([n.claimed, n.delivered], [0, 3]);
+  assert.equal(audit(s).ok, true);
+});
+
+test('shelter cuts its request mid-route: never below what is already committed, surplus reported', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 30); addNeed(s, 'N1', 'S', 'blanket', 20);
+  claim(s, 'c1', 'v', 'L1', 'N1', 12);
+  const r = changeNeed(s, 'N1', 5);
+  assert.deepEqual([r.applied, r.surplus], [12, 7]);
+  assert.equal(audit(s).ok, true);
+  assert.equal(changeNeed(s, 'N1', 40).applied, 40);
+});
+
+test('the audit really catches corruption (it is not vacuous)', () => {
+  const s = new Store(); addLot(s, 'L1', 'P', 'blanket', 10); addNeed(s, 'N1', 'S', 'blanket', 10);
+  claim(s, 'c1', 'v', 'L1', 'N1', 4);
+  const bad = s.get(lotKey('L1')); bad.available += 1; s.put(lotKey('L1'), bad);
+  assert.equal(audit(s).ok, false);
+});
+
+test('50 random interleavings of 60 volunteers: stock conserved, nothing over-claimed, no negatives', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const r = rng(seed); const s = new Store();
+    for (let i = 0; i < 4; i++) addLot(s, `L${i}`, `P${i}`, i % 2 ? 'jacket' : 'blanket', 20 + Math.floor(r() * 30));
+    for (let i = 0; i < 5; i++) addNeed(s, `N${i}`, `S${i}`, i % 2 ? 'jacket' : 'blanket', 10 + Math.floor(r() * 40));
+    const live = [];
+    for (let step = 0; step < 600; step++) {
+      const x = r();
+      if (x < 0.55) { const L = `L${Math.floor(r() * 4)}`, N = `N${Math.floor(r() * 5)}`, id = `c${step}`; if (claim(s, id, `v${step % 60}`, L, N, 1 + Math.floor(r() * 8)).ok) live.push(id); }
+      else if (x < 0.7 && live.length) release(s, live.splice(Math.floor(r() * live.length), 1)[0]);
+      else if (x < 0.85 && live.length) deliver(s, live.splice(Math.floor(r() * live.length), 1)[0]);
+      else changeNeed(s, `N${Math.floor(r() * 5)}`, Math.floor(r() * 60));
+      const a = audit(s); assert.ok(a.ok, `seed ${seed} step ${step}: ${a.problems.join('; ')}`);
+    }
+  }
+});
