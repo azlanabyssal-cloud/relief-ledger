@@ -35,6 +35,7 @@
   .log { max-height:240px; overflow:auto; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; } .log div { padding:4px 0; border-top:1px solid var(--line); } .log div:first-child { border-top:0; }
   .big { font-size:34px; font-weight:800; letter-spacing:-.5px; }
   .full { grid-column:1/-1; }
+  .proof { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:18px; } .proof .big { font-size:30px; color:var(--acc); } .proof code { background:#f2f3f3; padding:0 4px; border-radius:3px; } .next ol { margin:6px 0 0 18px; padding:0; color:var(--mute); }
   .path { display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; padding:10px 24px 0; font-size:13px; color:var(--mute); } .path b { color:var(--ink); } .path span { border:1px solid var(--line); border-radius:99px; padding:2px 10px; }
   .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:28px; padding:2px 10px; font-size:12px; }
   footer { padding:0 24px 28px; color:var(--mute); font-size:12px; }
@@ -89,6 +90,15 @@
     <div class="mute" style="font-size:13px">Many volunteers claim one unit from the same collection point for the same shelter at the same moment. The ledger must grant exactly the units that exist, no more.</div>
     <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Run test</button></div>
     <div id="stressOut" style="margin-top:12px"></div>
+  </section>
+  <section class="full">
+    <h2>Why the books balance, and where this goes</h2>
+    <div class="proof">
+      <div><div class="big">4,196,864</div><div class="mute">state transitions checked exhaustively across 74,944 reachable ledger states. 0 violations. (<code>scripts/modelcheck.js</code>, small world, not a sample)</div></div>
+      <div><div class="big">200 → 50</div><div class="mute">volunteers who tried vs. units that exist. A read-check-write tracker grants all 200 (20 of 20 trials).</div></div>
+      <div><div class="big">21 / 21</div><div class="mute">deliberate rule-breaking bugs caught by the checks (<code>scripts/mutation.js</code>).</div></div>
+      <div class="next"><b>Next, in order</b><ol><li>Deploy and measure on AWS</li><li>Cognito sign-in, roles per coordinator / volunteer / shelter</li><li>Volunteer phone view, one-hand Claim</li><li>Change alerts from DynamoDB Streams</li><li>Pilot with one real drive</li></ol></div>
+    </div>
   </section>
 </main>
 <footer>Demo data is synthetic: sites, shelters and priorities are invented. The accounting and planning rules are the real implementation. Built with Claude Code.</footer>
