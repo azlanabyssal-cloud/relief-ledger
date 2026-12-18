@@ -59,7 +59,7 @@ const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress
 async function authorize(method, pathname, b, header) {
   const secret = process.env.AUTH_SECRET;
   if (!secret || method !== 'POST') return { ok: true };
-  const who = verify(header, secret);
+  const who = verify(header, [secret, process.env.AUTH_SECRET_PREVIOUS]);
   if (!who.ok) return { ok: false, code: 401, error: 'sign in required' };
   if (who.drive !== DRIVE) return { ok: false, code: 403, error: 'this token is for another drive' };
   if (COORD_ONLY.has(pathname) && who.role !== 'coordinator') return { ok: false, code: 403, error: 'coordinators only' };

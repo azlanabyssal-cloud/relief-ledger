@@ -69,3 +69,29 @@ test('stale redirect: the second coordinator who saw the old shelter is refused 
 });
 
 test('with AUTH_SECRET unset the public demo still works with no token (checked in the other test files)', () => assert.ok(true));
+
+test('key rotation: tokens from the old secret work only during the overlap; dropping it revokes them at once', async () => {
+  const old = 'old-secret-for-rotation-test', fresh = 'fresh-secret-for-rotation-test', body = { lot: 'L1', need: 'N1', qty: 1 };
+  const oldTok = `Bearer ${mint({ sub: 'amy', role: 'volunteer', drive: 'drive-A' }, old)}`;
+  const keep = process.env.AUTH_SECRET;
+  try {
+    process.env.AUTH_SECRET = old; delete process.env.AUTH_SECRET_PREVIOUS;
+    assert.equal(J(await post('/api/claim', { ...body, id: 'rot1' }, oldTok)).ok, true);          // before rotation
+    process.env.AUTH_SECRET = fresh; process.env.AUTH_SECRET_PREVIOUS = old;                      // rotate: overlap window
+    assert.equal(J(await post('/api/claim', { ...body, id: 'rot2' }, oldTok)).ok, true);          // old token still accepted
+    assert.equal(J(await post('/api/claim', { ...body, id: 'rot3' }, `Bearer ${mint({ sub: 'amy', role: 'volunteer', drive: 'drive-A' }, fresh)}`)).ok, true);
+    delete process.env.AUTH_SECRET_PREVIOUS;                                                      // end of overlap
+    const r = await post('/api/claim', { ...body, id: 'rot4' }, oldTok);
+    assert.equal(r.code, 401);                                                                    // revoked immediately
+    assert.equal(J(await handle('GET', '/api/state')).claims.some((c) => c.id === 'rot4'), false); // nothing half-written
+    assert.equal(J(await handle('GET', '/api/state')).audit.ok, true);
+  } finally { process.env.AUTH_SECRET = keep; delete process.env.AUTH_SECRET_PREVIOUS; }
+});
+
+test('an expired token is rejected, and a token cannot be extended by editing its expiry', async () => {
+  const t = mint({ sub: 'amy', role: 'volunteer', drive: 'drive-A', hours: 1 }, S, Date.now() - 3 * 3600_000);
+  assert.equal(verify(`Bearer ${t}`, S).ok, false);
+  const [h, sig] = mint({ sub: 'amy', role: 'volunteer', drive: 'drive-A', hours: 1 }, S, Date.now() - 3 * 3600_000).split('.');
+  const p = JSON.parse(Buffer.from(h, 'base64url')); p.exp = Date.now() + 1e9;
+  assert.equal(verify(`Bearer ${Buffer.from(JSON.stringify(p)).toString('base64url')}.${sig}`, S).ok, false);
+});
