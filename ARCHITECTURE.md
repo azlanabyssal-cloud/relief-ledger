@@ -21,7 +21,7 @@ One trustworthy ledger (nothing double-claimed, nothing lost), a planner that se
 
 ## 4. AWS architecture (all in one CDK or Amplify repo)
 - **Amplify Hosting + Cognito:** coordinator and volunteer sign-in, one web page.
-- **API Gateway + Lambda:** `claim`, `deliver`, `release`, `change-need`, `plan`.
+- **Lambda behind a Function URL (no API Gateway, by choice: cheaper, simpler; add API Gateway only if throttling or usage plans are needed):** `claim`, `deliver`, `release`, `change-need`, `plan`.
 - **DynamoDB with TransactWriteItems:** the ledger. Conditions live in `src/ledger-ddb.js`.
 - **DynamoDB Streams to Lambda to SNS:** when a need changes mid-route, volunteers already carrying that item are alerted.
 - **EventBridge Scheduler:** claims not delivered in 45 minutes are released automatically.
