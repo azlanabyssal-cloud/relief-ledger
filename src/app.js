@@ -1,5 +1,5 @@
-// Tiny HTTP server: serves the page and a JSON API. The backend functions are plain async functions, so the
-// backend, so the same code can run behind API Gateway + Lambda (see template.yaml).
+// The page and a JSON API as one function, handle(method, path, body). The local server and the Lambda
+// handler both call it, so the code that runs on a laptop is the code that runs on AWS (see template.yaml).
 import { readFileSync } from 'node:fs';
 import { open, KM } from './backend.js';
 import { plan, greedy } from './planner.js';
@@ -43,13 +43,23 @@ async function planNow() {
 
 // One function for every route. The local server and the Lambda handler both call it, so what runs
 // on a laptop is what runs behind API Gateway.
+const bad = (msg) => json(400, { ok: false, error: msg });
+const isId = (x) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(x);
+const isQty = (x) => Number.isInteger(x) && x > 0 && x <= 1_000_000;
+const isName = (x) => x === undefined || (typeof x === 'string' && x.length >= 1 && x.length <= 40);
+
 export async function handle(method, pathname, b = {}) {
   try {
+    if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('body must be a JSON object');
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });
     if (pathname === '/api/seed') { await seed(); return json(200, await state()); }
+    if (pathname === '/api/claim' && !(isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))) return bad('claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters');
+    if ((pathname === '/api/deliver' || pathname === '/api/release') && !isId(b.claim)) return bad('claim id required');
+    if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need))) return bad('claim and need ids required');
+    if (pathname === '/api/need' && !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000)) return bad('need id and asked (whole number >= 0) required');
     if (pathname === '/api/claim') return json(200, await be.claim(`c${++seq}-${Date.now()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
@@ -58,7 +68,7 @@ export async function handle(method, pathname, b = {}) {
     if (pathname === '/api/need') return json(200, await be.changeNeed(b.need, b.asked));
     if (pathname === '/api/stress') {
       // N volunteers all try to take 1 unit of the same lot for the same shelter at the same instant.
-      const n = Math.min(Number(b.volunteers) || 200, 500);
+      const n = Math.max(1, Math.min(Math.floor(Number(b.volunteers)) || 200, 500));
       const t0 = Date.now(), run = Date.now();
       const rs = await Promise.all(Array.from({ length: n }, (_, i) => be.claim(`s${run}-${i}`, `volunteer-${i + 1}`, b.lot || 'L1', b.need || 'N1', 1)));
       return json(200, { engine: be.name, volunteers: n, won: rs.filter((r) => r.ok).length, refused: rs.filter((r) => !r.ok).length, ms: Date.now() - t0, audit: await be.audit() });

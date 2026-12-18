@@ -15,6 +15,8 @@
 | DynamoDB `TransactionConflict` on a hot item | Retried up to 12 times with jitter; not mistaken for "lost" | `ledger-ddb.js` `send()`; **untested on real AWS** |
 | Volunteer vanishes after claiming | Claim expires after 2 hours; `sweep()` hands the units back through the same release conditions, and the audit job runs it every 5 minutes. A claim delivered just before the sweep stays delivered | `ledger.test.js` (expiry), `ddb-race.test.js` (expiry on DynamoDB) |
 | Write commits but the reply is lost (timeout) | Retry reuses one `ClientRequestToken`, so DynamoDB does not apply it twice; the caller is told the truth | `scripts/chaos.js` (with a control that fails when the token is removed) |
+| Malformed request: bad JSON, wrong types, string quantity, array body, 200 KB body, unknown route or method | 400 or 404 with a reason, never a crash or a 500; stock unchanged | `test/api.test.js` (includes a real server process that must stay alive) |
+| Hostile volunteer name (script tag) | Stored as data (max 40 chars), escaped on output | `test/api.test.js` |
 | Server restarts against existing data | Seeds only if the table is empty | `src/app.js` |
 | Demo reset on a real table | Deletes items, never the table | `clearItems()` in `ledger-ddb.js` |
 

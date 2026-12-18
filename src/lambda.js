@@ -5,7 +5,7 @@ export const handler = async (event) => {
   const method = event.requestContext?.http?.method || 'GET';
   const path = event.rawPath || '/';
   let body = {};
-  if (event.body) { try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : event.body); } catch { body = {}; } }
+  if (event.body) { try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : event.body); } catch { return { statusCode: 400, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: false, error: 'invalid JSON' }) }; } }
   const out = await handle(method, path, body);
   return { statusCode: out.code, headers: { 'content-type': out.type }, body: out.body };
 };

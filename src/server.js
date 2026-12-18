@@ -1,11 +1,19 @@
 import http from 'node:http';
 import { handle } from './app.js';
 
-const readBody = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b ? JSON.parse(b) : {})); });
+// Reads at most 100 KB. Bad JSON or an oversized body becomes a normal 400, never a crashed server.
+const LIMIT = 100_000;
+const readBody = (req) => new Promise((resolve) => {
+  let b = '', over = false;
+  req.on('data', (c) => { if (b.length + c.length > LIMIT) { over = true; return; } b += c; });
+  req.on('end', () => { if (over) return resolve({ __error: 'body too large' }); try { resolve(b ? JSON.parse(b) : {}); } catch { resolve({ __error: 'invalid JSON' }); } });
+  req.on('error', () => resolve({ __error: 'request error' }));
+});
 
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
-  const out = await handle(req.method, u.pathname, req.method === 'POST' ? await readBody(req) : {});
+  const body = req.method === 'POST' ? await readBody(req) : {};
+  const out = body.__error ? { code: 400, type: 'application/json', body: JSON.stringify({ ok: false, error: body.__error }) } : await handle(req.method, u.pathname, body);
   res.writeHead(out.code, { 'content-type': out.type });
   res.end(out.body);
 }).listen(Number(process.env.PORT) || 3000, () => console.log(`Relief Ledger on http://localhost:${process.env.PORT || 3000}`));
