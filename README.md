@@ -5,7 +5,7 @@ A stock ledger and delivery planner for donation drives, first used for winter b
 ## Checked on the live AWS deployment (19 December 2026)
 | Check | Result |
 |---|---|
-| Scheduled audit: the shared ledger and every visitor's sandbox | 12 ledgers, all reconciled |
+| Scheduled audit: the shared ledger and every visitor's sandbox | 27 ledgers, all reconciled |
 | Sandboxes: each visitor gets a private copy | new visitor: page, claim and audit correct 15 of 15 times |
 | 80 page reads while claims were being written | 0 false "books are broken" |
 | Reset pressed while claims were arriving | books correct 3 of 3 trials |

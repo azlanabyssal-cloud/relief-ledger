@@ -179,7 +179,7 @@ async function refresh() {
     if (la) { const m = Math.max(0, Math.round((Date.now() - la.at) / 60000));
       line.innerHTML = `<b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>${S.sandboxed ? '<span>You are in your own private copy of the demo data</span>' : ''}`; }
     $('#stressPanel').hidden = !!S.publicDemo;
-    if (S.publicDemo && $('#walkStress')) { $('#walkStress').remove(); document.querySelectorAll('.path span').forEach((x, i) => { x.textContent = x.textContent.replace(/^\d+/, i + 1); }); }
+    if (S.publicDemo && $('#walkStress')) { $('#walkStress').remove(); document.querySelectorAll('.path[aria-label] span').forEach((x, i) => { x.textContent = x.textContent.replace(/^\d+/, i + 1); }); }
     const a = S.audit;
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'engine: DynamoDB (transactions)' : 'engine: in-memory (no true concurrency)';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
