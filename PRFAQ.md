@@ -25,12 +25,12 @@ Amazon's rule: good intentions do not count; mechanisms do. The mechanism here:
 ## Customer FAQ
 **Does it replace WhatsApp?** No. It is the record the group chat points to.
 **What if a shelter cuts its request mid-route?** The ledger never takes units from a moving volunteer; it reports the surplus and offers a redirect to a shelter that still needs that item (built).
-**What does a coordinator not get yet?** Sign-in, volunteer phone view, SMS/WhatsApp notifications, claim expiry (planned, not built).
+**What does a coordinator not get yet?** Sign-in on the public demo and SMS/WhatsApp notifications. (The volunteer phone view and claim expiry are built.)
 
 ## Internal FAQ (the hard questions)
 **Why will this matter in 2027 and beyond?** Winter drives are seasonal, but the problem is not: any many-to-many allocation of scarce physical goods (flood relief, food banks, vaccine camps, school-kit drives) has the same "two people claimed the same thing" failure. The ledger is item-agnostic; a new relief type is data, not code. *(Reasoned, not yet validated with a second use case.)*
 **Why DynamoDB and not a SQL database?** One hot item contended by hundreds of clients needs conditional writes at the item, per-request billing, and no server to patch. Cost scales to zero between drives (frugality).
-**What is the cost on AWS?** Not measured. Design target: pay-per-request DynamoDB plus Lambda, so an idle deployment costs almost nothing. Real numbers need a deployment (planned).
+**What is the cost on AWS?** Not measured as a monthly figure. DynamoDB and Lambda are both pay-per-request, so an idle deployment costs almost nothing.
 **What is not proven?** Behaviour on real AWS (retry on `TransactionConflict` is written but untested there), real shelter data, real users. Planner savings are on synthetic drives.
 **What would we build next, in order?** (1) deploy and measure on AWS, (2) Cognito sign-in with per-role permissions, (3) volunteer phone view with one-hand Claim, (4) Streams-driven alert when a request changes, (5) a pilot with one real drive.
 **What did we decide not to build?** A route optimiser over real roads (straight-line km is enough to rank plans), and any AI step in the counting path. Code decides; a model may later read messy donation messages, but never moves stock.
