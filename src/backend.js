@@ -15,6 +15,9 @@ export async function open() {
     const db = ddb.connect({ endpoint: process.env.DDB_ENDPOINT });
     await ddb.createTable(db);
     return { name: 'DynamoDB', ...ddbLedger(db, ''), scope: (sid) => ({ name: 'DynamoDB', ...ddbLedger(db, sid) }),
+      // what the scheduled audit found last time, so the page can show it
+      saveAudit: (r) => db.doc.send(new PutCommand({ TableName: db.table, Item: { pk: 'meta#lastaudit', ...r } })),
+      async lastAudit() { const i = (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk: 'meta#lastaudit' } }))).Item; return i ? { at: i.at, ledgers: i.ledgers, broken: i.broken } : null; },
       // one atomic counter per day: the database refuses visitor number limit+1
       async admit(limit) {
         try {
@@ -35,8 +38,8 @@ export async function open() {
   }
   const stores = new Map();
   const make = () => ({ name: 'in-memory', ...memLedger() });
-  let admitted = 0;
-  return { ...make(), admit: async (limit) => admitted < limit && ++admitted > 0, visitors: async () => [...stores.keys()], scope: (sid) => { if (!stores.has(sid)) stores.set(sid, make()); return stores.get(sid); } };
+  let admitted = 0, checked = null;
+  return { ...make(), saveAudit: async (r) => { checked = r; }, lastAudit: async () => checked, admit: async (limit) => admitted < limit && ++admitted > 0, visitors: async () => [...stores.keys()], scope: (sid) => { if (!stores.has(sid)) stores.set(sid, make()); return stores.get(sid); } };
 }
 
 // Seed coordinates (synthetic) for demo shelters, kept next to the collection points.

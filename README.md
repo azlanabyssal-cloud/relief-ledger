@@ -2,6 +2,16 @@
 
 A stock ledger and delivery planner for donation drives, first used for winter blankets. Built for Winter Hacks 2026 (the "Blanket Run" brief): when two volunteers go for the same bundle, or a shelter changes its request mid-route, the counts stay right.
 
+## Checked on the live AWS deployment (19 December 2026)
+| Check | Result |
+|---|---|
+| Scheduled audit: the shared ledger and every visitor's sandbox | 12 ledgers, all reconciled |
+| Sandboxes: each visitor gets a private copy | new visitor: page, claim and audit correct 15 of 15 times |
+| 80 page reads while claims were being written | 0 false "books are broken" |
+| Reset pressed while claims were arriving | books correct 3 of 3 trials |
+
+These are small runs under light load, not a load test of the current code.
+
 
 ## Built for Winter Hacks 2026 (the "Blanket Run" brief)
 
@@ -28,7 +38,7 @@ Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](E
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
 3. Press **Run test** in the Concurrency test panel (200 volunteers, one instant; this button is turned off on the public AWS link, so run it locally). Expect exactly 50 to win, 150 refused, and "All units reconciled" staying green. Then **Plan it**, and **Shelter changes its request** to cut a shelter below what is already on the road.
-No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 64 tests (the DynamoDB tests skip if DynamoDB Local is not running).
+No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 65 tests (the DynamoDB tests skip if DynamoDB Local is not running).
 
 ## What is real, measured
 | Claim | Evidence |

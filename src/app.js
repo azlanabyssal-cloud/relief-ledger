@@ -37,7 +37,7 @@ if (!(await be.snapshot()).lots.length) await seed(false);
 async function state() {
   let s = await be.state();
   if (!s.lots.length) { await seed(false); s = await be.state(); }   // a visitor's data expires after 24 h
-  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', ...s, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
 }
 
 async function planNow() {
@@ -148,3 +148,4 @@ export async function everyLedger() {
   const top = root;
   return [top, ...(await top.visitors()).map((sid) => top.scope(sid))];
 }
+export const recordAudit = (r) => root.saveAudit(r);
