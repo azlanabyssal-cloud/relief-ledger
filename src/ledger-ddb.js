@@ -35,7 +35,9 @@ const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === voluntee
 const isCancel = (e) => e.name === 'TransactionCanceledException';
 // On real DynamoDB, two transactions touching the same item at the same moment can be cancelled with
 // TransactionConflict (not a failed condition). That is "try again", not "you lost": retry with jitter.
-const isConflict = (e) => isCancel(e) && (e.CancellationReasons || []).some((r) => r.Code === 'TransactionConflict') && !(e.CancellationReasons || []).some((r) => r.Code === 'ConditionalCheckFailed');
+// Cancelled with no condition failing: the database collided or throttled, so there is no verdict yet.
+const NO_VERDICT = ['TransactionConflict', 'ThrottlingError', 'ProvisionedThroughputExceeded'];
+const isConflict = (e) => isCancel(e) && (e.CancellationReasons || []).some((r) => NO_VERDICT.includes(r.Code)) && !(e.CancellationReasons || []).some((r) => r.Code === 'ConditionalCheckFailed');
 // Errors that mean "no verdict yet": the call may or may not have committed. Retrying is only safe because
 // every attempt of one logical write carries the same ClientRequestToken: DynamoDB treats a repeat of a
 // finished transaction with the same token as already done instead of applying it twice.
@@ -92,6 +94,7 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
 // without the needId condition a release could credit the OLD shelter's counters after a redirect.)
 async function onClaim(db, claimId, build) {
   for (let attempt = 0; attempt < 10; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, Math.random() * 20 * attempt));
     const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
     const ops = await build(c);
     if (!ops) return { ok: false, reason: 'unknown claim or need' };
@@ -104,7 +107,8 @@ async function onClaim(db, claimId, build) {
       // still claimed: it was redirected, or the shelter's record changed under us. Read again and retry.
     }
   }
-  return { ok: false, reason: 'not in claimed state' };
+  const last = await get(db, `claim#${claimId}`);
+  return { ok: false, reason: last && last.state === 'claimed' ? 'busy, try again' : 'not in claimed state' };
 }
 
 // Units leave a shelter's in-transit count. If it had cut its request below what was on the road, the request
@@ -232,6 +236,8 @@ export async function clearItems(db) {
 
 export async function sweep(db, now = Date.now()) {
   const expired = (await snapshot(db)).filter((i) => i.pk.startsWith('claim#') && i.state === 'claimed' && i.expiresAt <= now);
-  const results = await Promise.all(expired.map((c) => release(db, c.id)));
-  return { released: results.filter((r) => r.ok).length };
+  // One shelter's claims are released in turn (they write the same record); different shelters in parallel.
+  const byNeed = Map.groupBy(expired, (c) => c.needId);
+  const counts = await Promise.all([...byNeed.values()].map(async (cs) => { let n = 0; for (const c of cs) if ((await release(db, c.id)).ok) n++; return n; }));
+  return { released: counts.reduce((a, b) => a + b, 0) };
 }

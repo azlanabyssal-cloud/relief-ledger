@@ -38,3 +38,24 @@ test('an unknown path does not become a new metric', async () => {
   assert.equal(line.Route, 'other');
   assert.equal(line.path, '/api/zzz-123');
 });
+
+test('a throttled transaction is reported as busy, never as a false refusal', async () => {
+  const items = { 'lot#L1': { type: 'blanket', available: 9 }, 'need#N1': { type: 'blanket', remaining: 9, claimed: 1 }, 'claim#c0': { id: 'c0', state: 'claimed', lotId: 'L1', needId: 'N1', qty: 1 } };
+  const doc = { async send(cmd) {
+    if (cmd.constructor.name === 'GetCommand') return { Item: items[cmd.input.Key.pk] };
+    throw Object.assign(new Error('cancelled'), { name: 'TransactionCanceledException', CancellationReasons: [{ Code: 'ThrottlingError' }, { Code: 'None' }, { Code: 'None' }] });
+  } };
+  const db = { doc, table: 't' };
+  assert.deepEqual(await ddb.claim(db, 'c1', 'v', 'L1', 'N1', 1), { ok: false, reason: 'busy, try again' });
+  assert.deepEqual(await ddb.release(db, 'c0'), { ok: false, reason: 'busy, try again' });
+});
+
+test('30 expired claims on a cut request are all handed back in one sweep', { skip }, async () => {
+  const db = ddb.connect({ endpoint, table: `fixes-sweep-${Date.now()}` }); await ddb.createTable(db);
+  await ddb.addLot(db, 'L1', 'P', 'blanket', 60); await ddb.addNeed(db, 'N1', 'A', 'blanket', 50);
+  for (let i = 0; i < 30; i++) await ddb.claim(db, `s${i}`, 'v', 'L1', 'N1', 1, 0, 1);
+  await ddb.changeNeed(db, 'N1', 0);
+  assert.equal((await ddb.sweep(db, 100)).released, 30);
+  const n = (await ddb.snapshot(db)).find((i) => i.pk === 'need#N1');
+  assert.deepEqual([n.asked, n.claimed], [0, 0]);
+});

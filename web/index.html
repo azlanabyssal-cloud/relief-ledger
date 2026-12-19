@@ -123,7 +123,7 @@ localStorage.setItem('rl_sandbox', sandbox);
 // While a tap is being saved, the background refresh leaves the buttons alone, so none can be pressed twice.
 async function api(p, body) {
   if (!body) return send(p);
-  writing++;
+  writing++; writes++;
   try { return await send(p, body); } finally { writing--; painted.clear(); }
 }
 async function send(p, body) {
@@ -140,7 +140,7 @@ async function send(p, body) {
   }
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let S = null, lastPlan = null, busy = null, writing = 0;
+let S = null, lastPlan = null, busy = null, writing = 0, writes = 0;
 // ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
 const me = (new URLSearchParams(location.search).get('v') || 'you').slice(0, 40);
 const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
@@ -159,9 +159,11 @@ function drawMap() {
   let g = '';
   // A name near an edge grows inwards, so it is never cut off (the labels are large on phones).
   const at = (x) => (x < 130 ? `x="${x - 20}" text-anchor="start"` : x > 510 ? `x="${x + 20}" text-anchor="end"` : `x="${x}" text-anchor="middle"`);
+  // A collection point that shares its spot with a shelter is drawn beside it, so both numbers show.
+  const spot = (id) => { const p = S.where.lots[id], twin = Object.values(S.where.needs).some((q) => q.lat === p.lat && q.lon === p.lon); return { x: X(p) - (twin ? 44 : 0), y: Y(p) }; };
   const open = S.claims.filter((c) => c.state === 'claimed');
-  for (const c of open) { const A = S.where.lots[c.lotId], B = S.where.needs[c.needId]; if (A && B) g += `<line x1="${X(A)}" y1="${Y(A)}" x2="${X(B)}" y2="${Y(B)}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
-  for (const l of S.lots) { const p = S.where.lots[l.id]; const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${X(p) - r / 2}" y="${Y(p) - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text ${at(X(p))} y="${Y(p) + r / 2 + 14}" fill="#16191f" font-size="12">${esc(l.point)}</text><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
+  for (const c of open) { const A = S.where.lots[c.lotId] && spot(c.lotId), B = S.where.needs[c.needId]; if (A && B) g += `<line x1="${A.x}" y1="${A.y}" x2="${X(B)}" y2="${Y(B)}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
+  for (const l of S.lots) { const p = spot(l.id); const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${p.x - r / 2}" y="${p.y - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text ${at(p.x)} y="${p.y + r / 2 + 14}" fill="#16191f" font-size="12">${esc(l.point)}</text><text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
   for (const n of S.needs) { const p = S.where.needs[n.id]; const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${X(p)}" cy="${Y(p)}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text><text ${at(X(p))} y="${Y(p) - 26}" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0])}</text>`; }
   paint('#map', g);
 }
@@ -191,6 +193,7 @@ function refresh() {
   return busy.then(refresh);
 }
 async function load() {
+    const seen = writes;
     const next = await api('state');
     if (!next.audit) return;   // a failed read keeps the last good screen
     S = next;
@@ -201,14 +204,14 @@ async function load() {
       paint('#proofLine', whose + ` <b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>`); }
     $('#stressPanel').hidden = !!S.publicDemo;
     const a = S.audit;
-    $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on AWS DynamoDB' : 'Test mode: no database';
+    $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on DynamoDB' : 'Test mode: no database';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
     $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
     paint('#auditState', a.ok ? '<b class="good">Every item is accounted for</b>' : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
     paint('#auditNums', `<b>${a.available}</b> in stock + <b>${a.claimed}</b> on the way + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`);
     paint('#needs', S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} on the way · asked for ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join(''));
     const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
-    drawMap(); if (!writing) { drawLog(); drawVolunteer(); }
+    drawMap(); if (!writing && seen === writes) { drawLog(); drawVolunteer(); }   // a reply that crossed a tap is old news
 }
 
 $('#plan').onclick = async () => {
@@ -224,12 +227,14 @@ const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${w
 document.addEventListener('click', async (e) => {
   const t = e.target;
   const d = t.dataset;
+  const label = t.textContent;
   if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take)) { t.disabled = true; t.textContent = 'Saving…'; }
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
     $('#volMsg').innerHTML = r.ok ? '<div class="alert good">It is yours. Tap Delivered after you hand it over.</div>' : `<div class="alert">Not taken: ${why(r)}</div>`;
-    t.disabled = false; await refresh();
+    await refresh();
+    if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + (r.reason || r.error); await refresh(); }
   if (t.dataset.d) { const r = await api('deliver', { claim: t.dataset.d }); if (!r.ok) say(r); await refresh(); }
