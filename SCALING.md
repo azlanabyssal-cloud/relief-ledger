@@ -28,4 +28,4 @@ Turn the table's stream on, then `DynamoDB Streams → Lambda → EventBridge` �
 Exact accounting under concurrency (verified), idempotent retries, claim expiry, and an engine behind one interface so the key schema above can change without touching the rules. It cannot claim a per-item ceiling on AWS, sharding, push updates or archiving: none exist yet.
 
 ## Order I would build them
-1. Named drives a coordinator creates (the keys already separate them). 2. Push load until one item becomes the ceiling (2,000 requests in flight has been run; the limit has not been found). 3. Streams consumer for alerts. 4. Cognito roles. 5. Archive pipeline. 6. Sharding only if step 2 shows a drive that needs it.
+1. Cognito sign-in and roles. 2. A Streams consumer for alerts. 3. A pilot with one real drive. 4. Named drives a coordinator creates (the keys already separate them). 5. Push load until one item becomes the ceiling (2,000 requests in flight has been run; the limit has not been found). 6. Archive pipeline, and sharding only if step 5 shows a drive that needs it.

@@ -26,18 +26,18 @@ async function send(p, body) {
       const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
       // 429 = Lambda throttled it before any code ran, so every button may retry it. A 5xx may have run: retry only what is safe to repeat.
       if ((r.status === 429 || (retry && [502, 503, 504].includes(r.status))) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
-      if (r.status === 429) return { ok: false, reason: 'the server is busy: try again in a moment' };
+      if (r.status === 429) return { ok: false, reason: 'the server is busy. Try again in a moment' };
       const out = await r.json();
       if (body && r.ok) showProof(p, out, Math.round(performance.now() - t0), r.headers.get('x-request-id'));
       return out;
-    } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'no connection. Check the list before you tap again' }; await sleep(Math.random() * 100 * 2 ** i); }
+    } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'no connection. Check "Who is carrying what" before you tap again' }; await sleep(Math.random() * 100 * 2 ** i); }
   }
 }
 // What the database did for the tap just made. The time is measured here; the id finds the same request in CloudWatch.
 const DID = {
-  claim: 'stock, the shelter\u2019s need and the claim id checked in one transaction', pickup: 'load marked in hand: the timer can no longer take it back',
-  deliver: 'claim and shelter counts moved in one transaction', release: 'items back on the shelf in one transaction',
-  reassign: 'old shelter freed and new one charged in one transaction', need: 'request changed only if nobody changed it first',
+  claim: 'stock, the shelter\u2019s need and the claim id checked in one transaction', pickup: 'load marked as picked up: the 2-hour hold can no longer release it',
+  deliver: 'load and shelter counts updated in one transaction', release: 'items back on the shelf in one transaction',
+  reassign: 'old and new shelter counts updated in one transaction', need: 'request changed only if nobody changed it first',
   receive: 'stock added and donation id recorded in one transaction', shelter: 'request added and the shelter limit checked in one transaction',
   confirm: 'recorded only because the load was already marked delivered',
 };
@@ -99,7 +99,7 @@ function drawMap() {
 function drawLog() {
   const rows = [];
   const newestFirst = [...S.claims].sort((a, b) => isOpen(b) - isOpen(a) || b.expiresAt - a.expiresAt);
-  for (const c of newestFirst.slice(0, 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button></span>` : ''}</div>`);
+  for (const c of newestFirst.slice(0, 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again to cancel' : 'Cancel'}</button></span>` : ''}</div>`);
   paint('#log', rows.length ? rows.join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
@@ -111,16 +111,16 @@ function drawVolunteer() {
   localStorage.setItem('rl_told', JSON.stringify(told));
   const runs = mine.map((c) => {
     const moved = told[c.id] !== c.needId ? `<div class="alert moved" role="alert">Changed: take these ${c.qty} to ${esc(needName(c.needId))}, not to ${esc(needName(told[c.id]))}. <button data-ack="${c.id}|${c.needId}">OK</button></div>` : '';
-    const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}s from ${lotName(c.lotId)} to ${needName(c.needId)}`;
-    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive: ${driveLink()}`)}" target="_blank" rel="noopener">Tell on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
+    const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}${c.qty === 1 ? '' : 's'} from ${lotName(c.lotId)} to ${needName(c.needId)}`;
+    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again to cancel' : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive link: ${driveLink()}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
   }).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
     if (n.remaining <= 0) return '';
-    if (!lot) return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="badc">None left in stock. Add a donation below.</span></span></div>`;
+    if (!lot) return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}${n.remaining === 1 ? '' : 's'}<br><span class="badc">None in stock. Add a donation under "Add to the drive".</span></span></div>`;
     const q = Math.min(10, n.remaining, lot.available);
-    return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="mute">Pick up at ${esc(lot.point)}</span> ${way(S.where.lots[lot.id])}</span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
-  }).join('') || '<div class="mute">Everything requested is claimed or delivered.</div>';
+    return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}${n.remaining === 1 ? '' : 's'}<br><span class="mute">Pick up at ${esc(lot.point)}</span> ${way(S.where.lots[lot.id])}</span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
+  }).join('') || '<div class="mute">Every shelter request is on the way or delivered.</div>';
   paint('#myRuns', runs); paint('#jobs', jobs);
 }
 
@@ -139,7 +139,7 @@ async function load() {
     }
     S = next; readAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const la = S.lastAudit; $('#proofLine').hidden = false;
-    const whose = `<span>${S.sandboxed ? 'You are in your own private copy of the demo data' : 'Shared demo: other visitors can change these numbers'}</span>`;
+    const whose = `<span>${S.sandboxed ? 'You have your own copy of the demo drive' : 'Shared demo: other visitors can change these numbers'}</span>`;
     if (!la) paint('#proofLine', whose);
     if (la) { const m = Math.max(0, Math.round((Date.now() - la.at) / 60000));
       paint('#proofLine', whose + ` <b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>`); }
@@ -148,7 +148,7 @@ async function load() {
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on DynamoDB' : 'Test mode: no database';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
     $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
-    paint('#auditState', a.ok ? (a.verified === false ? '<b>Counting while loads are moving…</b>' : '<b class="good">Every item is accounted for</b>') : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
+    paint('#auditState', a.ok ? (a.verified === false ? '<b>Still counting: loads are moving…</b>' : '<b class="good">Every item is accounted for</b>') : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
     paint('#auditNums', `<b>${a.available}</b> in stock + <b>${a.claimed}</b> on the way + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`);
     paint('#needs', S.needs.map((n) => {
       const p = (x) => (n.asked ? (100 * x) / n.asked : 0);
@@ -165,12 +165,12 @@ $('#plan').onclick = async () => {
   await refresh();
   const r = await api('plan'); lastPlan = r.plan;
   if (!r.plan) { $('#moves').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
-  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km < 0.05 ? 'same place' : m.km.toFixed(1) + ' km'}</span></div><button data-m="${i}">I'll take this</button></div>`).join('') : '<div class="mute">Every need is covered, or nothing in stock matches.</div>';
+  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}${m.qty === 1 ? '' : 's'} · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km < 0.05 ? 'same place' : m.km.toFixed(1) + ' km'}</span></div><button data-m="${i}">I'll take this</button></div>`).join('') : '<div class="mute">No loads to plan. Every shelter is covered, or there is no matching stock.</div>';
   const short = S.needs.reduce((a, n) => a + n.remaining, 0) - r.plan.moves.reduce((a, m) => a + m.qty, 0);
   const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)) : 0;
-  $('#planNote').innerHTML = `${r.plan.moves.length} runs, <b class="num">${Math.round(r.plan.unitKm)}</b> item-km in a straight line.${saved >= 0.05 ? ` ${saved.toFixed(1)}% less than sending each shelter to its nearest point.` : ''}${short > 0 ? ` <b>${short} items short:</b> no stock left for them.` : ''}`;
+  $('#planNote').innerHTML = `Loads: ${r.plan.moves.length}. Total: <b class="num">${Math.round(r.plan.unitKm)}</b> item-km in a straight line (1 item carried 1 km = 1 item-km).${saved >= 0.05 ? ` ${saved.toFixed(1)}% less than a simple rule: most urgent shelter first, from its nearest collection point.` : ''}${short > 0 ? ` <b>Short by ${short}:</b> there is no matching stock.` : ''}`;
 };
-const why = (r) => esc(r.reason || r.error || 'could not save: try again');
+const why = (r) => esc(r.reason || r.error || 'could not save. Try again');
 const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${why(r)}</div>`; };
 document.addEventListener('click', async (e) => {
   const t = e.target;
@@ -184,11 +184,11 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">It is yours. Tap Delivered after you hand it over.<div class="actions"><button data-cut="${need}">Demo: now the shelter needs none</button></div></div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">This load is yours. Tap Delivered after you hand it over.<div class="actions"><button data-cut="${need}">Demo: now the shelter needs none</button></div></div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
     await refresh();
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
-  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) say(r); await refresh(); }
+  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Taken' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) say(r); await refresh(); }
   if (d.cut) { $('#needPick').value = d.cut; $('#needQty').value = 0; await $('#changeNeed').onclick(); $('#needMsg').scrollIntoView({ block: 'center' }); }
   if (d.ack) { const [claim, need] = d.ack.split('|'); const told = JSON.parse(localStorage.getItem('rl_told') || '{}'); told[claim] = need; localStorage.setItem('rl_told', JSON.stringify(told)); painted.delete('#myRuns'); drawVolunteer(); }
   if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
@@ -212,11 +212,11 @@ function offerRedirects(id, over, note = '') {
   const rows = S.claims.filter((c) => isOpen(c) && c.needId === id).map((c) => {
     if (surplus <= 0) return '';
     const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
-    if (!to) return `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`;
+    if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now.</div>`;
     to.left -= c.qty; surplus -= c.qty;
     return `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${to.id}|${id}">Redirect to ${esc(to.shelter)}</button></div>`;
   }).join('');
-  $('#needMsg').innerHTML = `${note}<div class="alert"><b>${over} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter currently needs this item.</div>'}</div>`;
+  $('#needMsg').innerHTML = `${note}<div class="alert"><b>${over} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter needs this item now.</div>'}</div>`;
 }
 $('#changeNeed').onclick = async () => {
   const id = $('#needPick').value, typed = $('#needQty').value;
@@ -225,9 +225,9 @@ $('#changeNeed').onclick = async () => {
   if (r.ok) { $('#moves').innerHTML = ''; $('#planNote').textContent = ''; lastPlan = null; }
   await refresh();
   if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
-  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Updated to ${r.applied}.</div>`; return; }
+  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Request updated to ${r.applied}.</div>`; return; }
   const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
-  if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">${r.surplus} were already delivered. Request set to ${r.applied}.</div>`; return; }
+  if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">Request set to ${r.applied}. Already delivered above the new request: ${r.surplus}.</div>`; return; }
   offerRedirects(id, onWay);
 };
 // Adding to the drive: one press, one record, however slow the network is.
@@ -240,7 +240,7 @@ async function add(button, path, body, done) {
 $('#addGift').onclick = () => {
   const qty = $('#giftQty').value, point = $('#giftPoint').value, type = $('#giftType').value;
   if (!/^[1-9]\d{0,2}$|^1000$/.test(qty)) { $('#addMsg').innerHTML = '<div class="alert">Enter 1 to 1000 items.</div>'; return; }
-  add($('#addGift'), 'receive', { point, type, qty: +qty }, `${qty} ${type}s added at ${esc(point)}.`);
+  add($('#addGift'), 'receive', { point, type, qty: +qty }, `${qty} ${type}${qty === '1' ? '' : 's'} added at ${esc(point)}.`);
 };
 $('#addShelter').onclick = () => {
   const shelter = $('#shName').value.trim(), asked = $('#shQty').value;
@@ -257,7 +257,7 @@ $('#stress').onclick = async () => {
   const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
   if (!r.audit) { $('#stressOut').textContent = r.error || 'The test could not run.'; b.disabled = false; return; }
   const real = r.engine === 'DynamoDB';
-  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} concurrent claims in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine, which runs calls sequentially, so this is not a true concurrency test'}. ${r.audit.ok ? 'Reconciliation passed.' : 'RECONCILIATION FAILED'}</div>`;
+  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} claims at the same time, in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory test store, which runs calls one after another, so this is not a real race'}. ${r.audit.ok ? 'The counts add up.' : 'THE COUNTS DO NOT ADD UP'}</div>`;
   b.disabled = false; await refresh();
 };
 $('#myName').value = me;

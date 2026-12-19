@@ -54,7 +54,7 @@
 <body>
 <div class="top">
   <div class="brand">Relief Ledger<small>Every blanket, counted once</small></div>
-  <div class="stock" title="On hand + in transit + delivered must equal total donated, at every moment">
+  <div class="stock" title="In stock + on the way + delivered must equal the total donated">
     <span class="dot" id="dot"></span>
     <div><div id="auditState"><b>Checking…</b></div><div class="eq num" id="auditNums"></div></div>
   </div>
@@ -63,8 +63,8 @@
 </div>
 
 <div class="path" id="proofLine" hidden></div>
-<p class="lede">Two people reach for the last bundle: <b>only one gets it.</b> A shelter changes its mind: <b>the driver is told.</b> Every item stays counted.</p>
-<div class="path" aria-label="Suggested walkthrough"><b>Try it</b><span id="walkStress">1 Take a load</span><span>2 A shelter asks for less</span><span>3 Send the load elsewhere</span><span>4 Plan the rest</span></div>
+<p class="lede">Two volunteers want the last blankets: <b>only one gets them.</b> A shelter asks for fewer: <b>you can send the load to another shelter.</b> Every item stays counted.</p>
+<div class="path" aria-label="Suggested walkthrough"><b>Try it</b><span id="walkStress">1 Take a load</span><span>2 A shelter asks for fewer</span><span>3 Redirect the load</span><span>4 Plan deliveries</span></div>
 <main>
   <section class="full" id="volunteer">
     <h2>Volunteers: take a load</h2>
@@ -76,7 +76,7 @@
   <section>
     <h2>Map (made-up sites around Kurnool)</h2>
     <svg id="map" viewBox="0 0 640 400" role="img" aria-label="Collection points and shelters with stock levels"></svg>
-    <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square: collection point and its stock · circle: shelter and what it still needs · dashed line: on the way</span></div>
+    <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square: collection point and its stock · circle: shelter and what it still needs · dashed line: load on the way</span></div>
   </section>
 
   <section>
@@ -84,7 +84,7 @@
     <div id="needs"></div>
     <div class="actions">
       <select id="needPick" aria-label="Shelter"></select>
-      <input type="number" id="needQty" value="10" min="0" max="1000000" aria-label="New requested amount">
+      <input type="number" id="needQty" value="10" min="0" max="1000000" aria-label="Total number the shelter is asking for">
       <button id="changeNeed" class="warn">Update request</button>
     </div>
     <div id="needMsg"></div>
@@ -92,7 +92,7 @@
 
   <section>
     <h2>Delivery plan</h2>
-    <div class="mute" style="font-size:13px;margin-bottom:8px">Fills the most urgent needs first, then picks the shortest driving.</div>
+    <div class="mute" style="font-size:13px;margin-bottom:8px">Sends stock to urgent shelters first, then keeps the total straight-line distance short.</div>
     <button class="go" id="plan">Plan deliveries</button>
     <div id="moves" style="margin-top:8px"></div>
     <div id="planNote" class="mute" style="font-size:13px;margin-top:8px"></div>
@@ -100,7 +100,7 @@
 
   <section>
     <h2>Who is carrying what</h2>
-    <div class="log" id="log"><div class="mute">No claims yet.</div></div>
+    <div class="log" id="log"><div class="mute">No loads yet.</div></div>
   </section>
 
   <section class="full">
@@ -122,20 +122,20 @@
       <button id="addShelter" class="warn">Add shelter</button>
     </div>
     <div id="addMsg" aria-live="polite"></div>
-    <h3>Work on this drive from a second phone</h3>
+    <h3>Open this drive on a second phone</h3>
     <div class="actions"><button id="share" class="warn">Copy drive link</button><span id="shareMsg" class="mute" aria-live="polite"></span></div>
   </section>
   <section class="full" id="stressPanel">
     <h2>Concurrency test</h2>
-    <div class="mute" style="font-size:13px">Many volunteers claim one unit for the same shelter at the same moment. The ledger must never grant more than the collection point holds or the shelter asked for.</div>
-    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Volunteers"><button class="go" id="stress">Run test</button></div>
+    <div class="mute" style="font-size:13px">Many volunteers try to take 1 item each for the same shelter at the same moment. The app must never give out more than the collection point holds or the shelter asked for.</div>
+    <div class="actions"><input type="number" id="vols" value="200" min="2" max="500" aria-label="Number of volunteers"><button class="go" id="stress">Run test</button></div>
     <div id="stressOut" style="margin-top:12px"></div>
   </section>
   <section class="full">
     <details><summary>How we tested the counting</summary>
     <div class="proof">
-      <div><div class="big">98,096,256</div><div class="mute">moves (claim, deliver, cancel, redirect, changed request) tried on a small copy of the rules on a laptop, with no miscount. Pickup, donations and reset are tested separately.</div></div>
-      <div><div class="big">200 → 50</div><div class="mute">200 people ask for 50 items: this app gives out 50. A simple check-then-save tracker gave out all 200.</div></div>
+      <div><div class="big">98,096,256</div><div class="mute">actions (take, deliver, cancel, redirect, changed request) checked on a small model of the rules on a laptop, with no miscount. Pickup, donations and reset are tested separately.</div></div>
+      <div><div class="big">200 → 50</div><div class="mute">200 people ask for 50 items on a laptop test database: this app gave out 50. A simple check-then-save tracker gave out all 200.</div></div>
       <div><div class="big">36 / 36</div><div class="mute">bugs we planted on purpose were all caught by the tests.</div></div>
       <div class="next"><b>Next, in order</b><ol><li>Sign-in for coordinators, volunteers and shelters</li><li>Alerts when a shelter changes its request</li><li>Pilot with one real drive</li></ol></div>
     </div>
@@ -143,7 +143,7 @@
   </section>
 </main>
 <div id="proof" role="status" hidden></div>
-<footer>Demo data is synthetic: sites, shelters and priorities are invented. The counting and planning are real. Built with Claude Code.</footer>
+<footer>Demo data is made up: stock, shelter requests and priorities. No real shelter has used this app. The counting and planning are real. Built with Claude Code.</footer>
 
 <script src="/app.js"></script>
 </body>

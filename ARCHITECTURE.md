@@ -18,4 +18,4 @@ One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one vi
 - No API Gateway: fewer moving parts, at the price of no usage plans.
 
 ## Not built
-Sign-in for the public demo, DynamoDB Streams and anything that would consume them, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, shelter confirmation of delivery, road routing, and any AI step.
+Sign-in for the public demo, DynamoDB Streams and anything that would consume them, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, road routing, and any AI step.

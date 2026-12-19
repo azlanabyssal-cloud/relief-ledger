@@ -1,12 +1,12 @@
 # Relief Ledger: Working Backwards (PR/FAQ)
 
-*Written the Amazon way: start from the customer, write the press release first, then answer the hard questions. Status labels are honest: **built** means it runs and is tested, **planned** means it is not built.*
+*Working backwards: the customer first, then the press release, then the hard questions. **Built** means it runs and is tested. **Planned** means it is not built.*
 
 ## Press release (the day it ships)
 
-**Winter donation drives can now promise every blanket exactly once.**
+**Winter donation drives can stop promising the same blanket twice.**
 
-Relief Ledger gives volunteer coordinators one live record of what each collection point holds, what each shelter has asked for, and who is carrying what. When two volunteers reach for the same pile, one gets it and the other is told no. When a shelter changes its request while volunteers are already driving, the coordinator sees which loads are now stranded and redirects them in one tap. Every unit stays accounted for: on hand, in transit, or delivered.
+Relief Ledger gives volunteer coordinators one live record of what each collection point holds, what each shelter has asked for, and who is carrying what. When two volunteers reach for the same pile and there is only enough for one, one gets it and the other is told no. When a shelter asks for fewer while volunteers are on the way, the page shows which loads are no longer wanted. If another shelter can take a load, one tap redirects it. Every unit stays accounted for: on hand, in transit, or delivered.
 
 > "We never ran out of blankets. We ran out of *accurate counts*. By evening three volunteers had been promised the same bundle and a shelter that had asked for fifty got none." *(Illustrative scenario for the customer we are designing for; not a quoted real person. No coordinator has been interviewed yet.)*
 
@@ -14,26 +14,26 @@ Relief Ledger gives volunteer coordinators one live record of what each collecti
 A volunteer coordinator at a winter donation drive in an Indian city: dozens of collection points, a handful of shelters, volunteers on WhatsApp. Their worst day is not low donations; it is wrong promises.
 
 ## Customer problem, in measurable terms
-A tracker that reads a count, checks it, then writes it back lets every concurrent volunteer succeed. Measured: **200 volunteers, 50 blankets, 20 trials: the naive tracker promised 200 of 50 every time** (`node scripts/benchmark.js`).
+A tracker that reads a count, checks it, then writes it back lets every concurrent volunteer succeed. We measured this on DynamoDB Local on a laptop, with 200 volunteers, 50 blankets and 20 trials. **The simple tracker promised 200 blankets out of 50 in every trial** (`node scripts/benchmark.js`).
 
 ## Mechanism, not intention
-Amazon's rule: good intentions do not count; mechanisms do. The mechanism here:
-1. Every claim, delivery, release, redirect and request change is **one transaction with conditions** (DynamoDB `TransactWriteItems`). The condition is the rule; there is no code path that skips it.
-2. An **audit** reconciles on hand + in transit + delivered = total donated on every page refresh, and every 5 minutes over every ledger.
-3. The audit and rules are **verified, not asserted**: exhaustive model check (98,096,256 transitions across 1,362,448 reachable states, 0 violations), 36 deliberate bugs in both engines and the planner all caught, 50,000 mixed concurrent operations with 0 audit failures.
+Asking volunteers to be careful does not stop a double promise. These three things do the work:
+1. Every granted claim, delivery, release, redirect and request change is **one transaction with conditions** (DynamoDB `TransactWriteItems`). The condition is the rule, and the database checks it at the moment of the write.
+2. An **audit** checks that in stock + on the way + delivered = total donated. It runs on each page refresh and every 5 minutes over every ledger. If records keep changing during a refresh, the page says it is still counting.
+3. **Tests** of the audit and rules. A model check of the in-memory engine covered every reachable state of a small world (2 collection points, 2 shelters, 4 claims): 98,096,256 transitions, 0 violations. A separate comparison of 32,000 operations found 0 mismatches between that engine and the DynamoDB engine. The tests caught all 36 bugs we planted in both engines and the planner. 50,000 mixed operations on DynamoDB Local had 0 audit failures.
 
 ## Customer FAQ
-**Does it replace WhatsApp?** No. It is the record the group chat points to.
-**What if a shelter cuts its request mid-route?** The ledger never takes units from a moving volunteer; it reports the surplus and offers a redirect to a shelter that still needs that item (built).
-**What does a coordinator not get yet?** Sign-in on the public demo and SMS/WhatsApp notifications. (The volunteer phone view and claim expiry are built.)
+**Does it replace WhatsApp?** No. The group chat stays. A volunteer can tap "Share on WhatsApp" to post a load and the drive link there.
+**What if a shelter cuts its request mid-route?** The ledger never takes items from a volunteer who is on the way. It reports the extra items. It offers a redirect if another shelter needs that item and can take the whole load (built).
+**What does a coordinator not get yet?** Sign-in on the public demo, SMS or WhatsApp notifications, and a way to set up their own drive. (The volunteer phone view and the 2-hour hold are built.)
 
 ## Internal FAQ (the hard questions)
-**Why will this matter in 2027 and beyond?** Winter drives are seasonal, but the problem is not: any many-to-many allocation of scarce physical goods (flood relief, food banks, vaccine camps, school-kit drives) has the same "two people claimed the same thing" failure. The counting rules do not depend on the item. This build accepts blankets and jackets; adding a type is a small code change. *(Reasoned, not yet validated with a second use case.)*
-**Why DynamoDB and not a SQL database?** One hot item contended by hundreds of clients needs conditional writes at the item, per-request billing, and no server to patch. Cost scales to zero between drives (frugality).
-**What is the cost on AWS?** Estimated, not measured: about US$1 for a drive of 20 phones over 4 hours (arithmetic in the README). Lambda and DynamoDB are pay-per-request, so an idle deployment costs very little.
+**Why will this matter in 2027 and beyond?** Winter drives are seasonal. We expect flood relief, food banks and school-kit drives to have the same problem: two people claim the same thing. The counting rules do not depend on the item. This build accepts blankets and jackets; adding a type is a small code change. *(Reasoned, not yet validated with a second use case.)*
+**Why DynamoDB and not a SQL database?** A claim must check the stock, the shelter's request and the claim id, and write them in one step. A DynamoDB transaction does this, is billed per request, and leaves no server to patch. A SQL database could also do the check. Between drives some costs remain: alarms, the 5-minute audit job, logs, metrics and stored data.
+**What is the cost on AWS?** Estimated, not measured: about US$1 for a drive of 20 phones over 4 hours (arithmetic in the README). Lambda and DynamoDB bill per request. The four alarms cost about US$0.40 a month even when nobody uses the app.
 **What is not proven?** Real shelter data, real users, delivery actually reaching the shelter, and traffic from outside the AWS region at scale. Planner savings are on synthetic drives.
-**What would we build next, in order?** (1) Cognito sign-in with a role for coordinators, volunteers and shelters, (2) an alert when a shelter changes its request, (3) a sign-in so that only the shelter can confirm receipt (the button exists), (4) a pilot with one real drive, (5) your own drive with your own places. Donations and new shelter requests are built.
+**What would we build next, in order?** (1) Cognito sign-in for coordinators, volunteers and shelters, so that only the shelter can confirm receipt (the button exists), (2) an alert when a shelter changes its request, (3) a pilot with one real drive, (4) your own drive with your own places. Donations and new shelter requests are built.
 **What did we decide not to build?** A route optimiser over real roads (straight-line km is enough to rank plans), and any AI step in the counting path. Code decides; a model may later read messy donation messages, but never moves stock.
 
 ## Principles we applied
-Customer obsession (the wrong-promise failure), ownership (stated limits up front), bias for action (shipped the ledger before the polish), frugality (pay-per-request, one table), insist on the highest standards (exhaustive checking, not sampling).
+Customer obsession: we started from the wrong promise. Ownership: we list the limits above. Frugality: one table, billed per request.

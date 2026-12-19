@@ -221,3 +221,16 @@ test('a strange address does not stop the local server', async () => {
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/state`)).status, 200);
   } finally { child.kill(); }
 });
+
+// Racing two requests only sometimes makes both miss the first read, so this forces it.
+test('the database itself refuses a second copy of a donation when the request saw none (dynamodb)', { skip }, async () => {
+  const db = ddb.connect({ endpoint, table: `gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }); await ddb.createTable(db);
+  await ddb.addLot(db, 'L1', 'GPREC', 'blanket', 60);
+  assert.equal((await ddb.receive(db, 'g1', 'GPREC', 'blanket', 25)).ok, true);
+  let blind = true;   // the first look for this gift finds nothing, as it would for a request sent at the same instant
+  const doc = { send: (cmd) => (blind && cmd.input?.Key?.pk === 'gift#g1' ? ((blind = false), Promise.resolve({})) : db.doc.send(cmd)) };
+  const again = await ddb.receive({ ...db, doc }, 'g1', 'GPREC', 'blanket', 25);
+  assert.equal(blind, false);
+  assert.deepEqual([again.ok, again.duplicate], [true, true]);
+  assert.equal((await ddb.snapshot(db)).find((i) => i.pk === 'lot#L1').total, 85);
+});
