@@ -28,7 +28,7 @@ Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](E
 1. `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
 3. Press **Run test** in the Concurrency test panel (200 volunteers, one instant; this button is turned off on the public AWS link, so run it locally). Expect exactly 50 to win, 150 refused, and "All units reconciled" staying green. Then **Plan it**, and **Shelter changes its request** to cut a shelter below what is already on the road.
-No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 62 tests (the DynamoDB tests skip if DynamoDB Local is not running).
+No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 64 tests (the DynamoDB tests skip if DynamoDB Local is not running).
 
 ## What is real, measured
 | Claim | Evidence |

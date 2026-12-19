@@ -12,6 +12,7 @@ const root = await open();
 const current = new AsyncLocalStorage();   // which visitor's data this request works on
 export const be = new Proxy({}, { get: (_, k) => (current.getStore() || root)[k] });
 const seeded = new Set();
+const MAX_SANDBOXES = Number(process.env.MAX_SANDBOXES_PER_DAY) || 500;
 console.log(`Relief Ledger backend: ${be.name}`);
 const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
 
@@ -34,7 +35,8 @@ if (!(await be.snapshot()).lots.length) await seed(false);
 
 
 async function state() {
-  const s = await be.state();
+  let s = await be.state();
+  if (!s.lots.length) { await seed(false); s = await be.state(); }   // a visitor's data expires after 24 h
   return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', ...s, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
 }
 
@@ -122,12 +124,17 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
   const id = typeof requestId === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(requestId) ? requestId : randomUUID();
   const t0 = performance.now();
   const sid = typeof sandbox === 'string' && SANDBOX_ID.test(sandbox) ? sandbox : null;
-  const out = !sid ? await route(method, pathname, b, authHeader) : await current.run(root.scope(sid), async () => {
-    try {   // a new visitor starts with their own copy of the demo data
-      if (!seeded.has(sid) && pathname.startsWith('/api/')) { if (!(await be.snapshot()).lots.length) await seed(false); seeded.add(sid); }
-    } catch (e) { return json(500, { error: String(e.message || e) }); }
-    return route(method, pathname, b, authHeader);
-  });
+  let mine = null, out;
+  try {   // a new visitor starts with their own copy of the demo data, up to a daily limit
+    if (sid && pathname.startsWith('/api/')) {
+      const ledger = root.scope(sid);
+      if (seeded.has(sid)) mine = ledger;
+      else if ((await ledger.snapshot()).lots.length || await root.admit(MAX_SANDBOXES)) {
+        mine = ledger; await current.run(ledger, async () => { if (!(await be.snapshot()).lots.length) await seed(false); }); seeded.add(sid);
+      }   // over the limit: they see the shared ledger, so the page still works
+    }
+    out = mine ? await current.run(mine, () => route(method, pathname, b, authHeader)) : await route(method, pathname, b, authHeader);
+  } catch (e) { out = json(500, { error: String(e.message || e) }); }
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
