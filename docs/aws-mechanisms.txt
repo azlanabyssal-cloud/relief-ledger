@@ -1,0 +1,23 @@
+# node scripts/prove.js <function-url>   (19 Dec 2026, commit f34d40a, MaxConcurrency=50, from one laptop in India, app in Sydney)
+PASS  500 volunteers want the same 50 blankets
+      granted 50, refused 450, books balance
+PASS  one request sent 100 times (lost replies, double taps)
+      100 of 100 answered yes, 10 blankets taken (10 is right)
+PASS  300 bad requests
+      0 accepted, 0 units moved
+PASS  shelter cuts its request while the load is travelling
+      15 no longer wanted, redirected; shelter now asks 5 (5 is right)
+PASS  reset pressed while 200 claims are arriving
+      after reset: 10 in stock, 50 on the way, books balance
+PASS  1,000 mixed actions with 80 page reads in between
+      80 reads, 0 saw wrong books; end: 15 + 135 + 0 = 150
+┌─────────┬──────────────────────────────────────────────────────────┬────────┬──────────┬────────┬────────┬─────┬─────────────┬─────────┐
+│ (index) │ step                                                     │ result │ requests │ p50 ms │ p99 ms │ 5xx │ retried 429 │ seconds │
+├─────────┼──────────────────────────────────────────────────────────┼────────┼──────────┼────────┼────────┼─────┼─────────────┼─────────┤
+│ 0       │ '500 volunteers want the same 50 blankets'               │ 'PASS' │ 501      │ 921    │ 3375   │ 0   │ 10          │ 6       │
+│ 1       │ 'one request sent 100 times (lost replies, double taps)' │ 'PASS' │ 101      │ 397    │ 707    │ 0   │ 40          │ 1.6     │
+│ 2       │ '300 bad requests'                                       │ 'PASS' │ 301      │ 381    │ 748    │ 0   │ 121         │ 1.8     │
+│ 3       │ 'shelter cuts its request while the load is travelling'  │ 'PASS' │ 4        │ 339    │ 349    │ 0   │ 0           │ 1.8     │
+│ 4       │ 'reset pressed while 200 claims are arriving'            │ 'PASS' │ 203      │ 715    │ 1784   │ 0   │ 160         │ 3.5     │
+│ 5       │ '1,000 mixed actions with 80 page reads in between'      │ 'PASS' │ 1002     │ 322    │ 1286   │ 0   │ 258         │ 5.1     │
+└─────────┴──────────────────────────────────────────────────────────┴────────┴──────────┴────────┴────────┴─────┴─────────────┴─────────┘

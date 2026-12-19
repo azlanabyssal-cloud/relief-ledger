@@ -14,7 +14,19 @@ A stock ledger and delivery planner for donation drives, first used for winter b
 The first four rows are small runs; the load run is from one laptop, not a distributed load.
 
 
-## Built for Winter Hacks 2026 (the "Blanket Run" brief)
+## Each mechanism, proved on the live deployment
+`node scripts/prove.js <url>`, raw output in [`docs/aws-mechanisms.txt`](docs/aws-mechanisms.txt). Run on 19 December from one laptop.
+
+| Mechanism | Test | Result |
+|---|---|---|
+| One conditional transaction per claim | 500 volunteers want the same 50 blankets | 50 granted, 450 refused |
+| One claim id per request | the same request sent 100 times | answered yes 100 times, stock taken once |
+| Input checks | 300 bad requests | 0 accepted, 0 units moved |
+| A cut request stays cut | 20 on the way, request lowered to 5, redirected | shelter still asks for 5 |
+| Reset writes a new copy | reset pressed among 200 claims | books balance |
+| Consistent page reads | 1,000 mixed actions, 80 reads | 0 reads saw wrong books |
+
+ (the "Blanket Run" brief)
 
 The brief asks for three things and names one hard part. Where each lives:
 
