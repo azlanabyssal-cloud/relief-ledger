@@ -255,3 +255,15 @@ test('a reset that collides with a running claim still finishes (dynamodb)', { s
   assert.equal(refuse, 0);
   assert.equal((await ddb.snapshot(db)).length, 0);
 });
+
+for (const [name, make] of Object.entries(engines)) {
+  // A phone that missed a redirect must not record its delivery at the shelter it was never told about.
+  test(`delivering to a shelter the load no longer goes to is refused (${name})`, { skip: name === 'dynamodb' && skip }, async () => {
+    const e = await make(); await e.addShelter('N2', 'B', 'blanket', 20, 3, 'Kallur');
+    await e.claim('c1', 'a', 'L1', 'N1', 5); await e.reassign('c1', 'N2');
+    const stale = await e.deliver('c1', 'N1');
+    assert.deepEqual([stale.ok, stale.stale], [false, true], JSON.stringify(stale));
+    assert.equal((await e.get('claim#c1')).state, 'claimed');
+    assert.equal((await e.deliver('c1', 'N2')).ok, true);
+  });
+}

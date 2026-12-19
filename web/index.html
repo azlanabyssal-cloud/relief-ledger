@@ -74,6 +74,10 @@
     <div id="jobs"></div>
   </section>
   <section>
+    <h2>Stock at each collection point</h2>
+    <div id="stock" class="log"></div>
+  </section>
+  <section>
     <h2>Map (made-up sites around Kurnool)</h2>
     <svg id="map" viewBox="0 0 640 400" role="img" aria-label="Collection points and shelters with stock levels"></svg>
     <div class="legend"><span><i style="background:var(--blank)"></i>blankets</span><span><i style="background:var(--jack)"></i>jackets</span><span>square: collection point and its stock · circle: shelter and what it still needs · dashed line: load on the way</span></div>
@@ -87,6 +91,7 @@
       <input type="number" id="needQty" value="10" min="0" max="1000000" aria-label="Total number the shelter is asking for">
       <button id="changeNeed" class="warn">Update request</button>
     </div>
+    <div id="offers"></div>
     <div id="needMsg"></div>
   </section>
 

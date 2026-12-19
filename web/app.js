@@ -10,6 +10,8 @@ const params = new URLSearchParams(location.search);
 const linked = /^[a-z0-9]{8,32}$/.test(params.get('drive') || '') ? params.get('drive') : null;
 const sandbox = linked || localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
 if (!linked) localStorage.setItem('rl_sandbox', sandbox);
+// Someone else's drive link: no Reset button, so a helper cannot wipe the night by accident. Not a security rule.
+if (linked && linked !== localStorage.getItem('rl_sandbox')) $('#reset').hidden = true;
 // While a tap is being saved, the background refresh leaves the buttons alone, so none can be pressed twice.
 async function api(p, body) {
   if (!body) return send(p);
@@ -23,7 +25,7 @@ async function send(p, body) {
   for (let i = 0; ; i++) {
     try {
       const t0 = performance.now();
-      const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      const r = await fetch('/api/' + p, { signal: AbortSignal.timeout(p === 'stress' ? 60000 : 10000), method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
       // 429 = Lambda throttled it before any code ran, so every button may retry it. A 5xx may have run: retry only what is safe to repeat.
       if ((r.status === 429 || (retry && [502, 503, 504].includes(r.status))) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
       if (r.status === 429) return { ok: false, reason: 'the server is busy. Try again in a moment' };
@@ -53,7 +55,7 @@ const driveLink = () => `${location.origin}${location.pathname}?drive=${sandbox}
 // Directions to the (made-up) spot, in the phone's own maps app.
 const way = (at) => (at ? `<a class="way" href="https://www.google.com/maps/dir/?api=1&destination=${at.lat},${at.lon}" target="_blank" rel="noopener">Directions</a>` : '');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let armed = {}, readAt = '', S = null, lastPlan = null, busy = null, writing = 0, writes = 0;
+let armed = {}, readAt = '', S = null, lastPlan = null, planFor = '', busy = null, writing = 0, writes = 0;
 // ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
 // Every browser is its own volunteer, so two phones on one drive never mistake each other's loads for their own.
 const spare = localStorage.getItem('rl_spare') || 'Volunteer-' + crypto.randomUUID().slice(0, 4);
@@ -96,10 +98,16 @@ function drawMap() {
   paint('#map', g);
 }
 
+function drawStock() {
+  paint('#stock', S.lots.map((l) => `<div><b>${esc(l.point)}</b> · ${esc(l.type)}s: <b class="num">${l.available}</b> in stock of ${l.total} received</div>`).join(''));
+}
+// What a delivery plan was made from: donations and request changes alter it, people taking loads do not.
+const wanted = () => JSON.stringify([S.lots.map((l) => l.total), S.needs.map((n) => [n.id, n.asked, n.wanted])]);
+
 function drawLog() {
   const rows = [];
   const newestFirst = [...S.claims].sort((a, b) => isOpen(b) - isOpen(a) || b.expiresAt - a.expiresAt);
-  for (const c of newestFirst.slice(0, 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again to cancel' : 'Cancel'}</button></span>` : ''}</div>`);
+  for (const c of newestFirst.slice(0, S.claims.filter(isOpen).length + 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(S.lots.find((l) => l.id === c.lotId)?.point || 'stock')}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : c.state === 'picked' ? 'Return' : 'Cancel'}</button></span>` : ''}</div>`);
   paint('#log', rows.length ? rows.join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
@@ -112,7 +120,7 @@ function drawVolunteer() {
   const runs = mine.map((c) => {
     const moved = told[c.id] !== c.needId ? `<div class="alert moved" role="alert">Changed: take these ${c.qty} to ${esc(needName(c.needId))}, not to ${esc(needName(told[c.id]))}. <button data-ack="${c.id}|${c.needId}">OK</button></div>` : '';
     const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}${c.qty === 1 ? '' : 's'} from ${lotName(c.lotId)} to ${needName(c.needId)}`;
-    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again to cancel' : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive link: ${driveLink()}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
+    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}${extra(S.needs.find((n) => n.id === c.needId)) ? '<br><b class="badc">This shelter now wants fewer. Check with the coordinator before you go.</b>' : ''}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(lotName(c.lotId))}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? (c.state === 'picked' ? 'Tap again once they are back there' : 'Tap again to cancel') : c.state === 'picked' ? `Return to ${esc(lotName(c.lotId))}` : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive link: ${driveLink()}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
   }).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
@@ -153,17 +161,18 @@ async function load() {
     paint('#needs', S.needs.map((n) => {
       const p = (x) => (n.asked ? (100 * x) / n.asked : 0);
       const coming = S.claims.filter((c) => isOpen(c) && c.needId === n.id).map((c) => `${esc(c.volunteer)} with ${c.qty}${c.state === 'picked' ? ' (picked up)' : ''}`).join(', ');
-      return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num">${n.remaining > 0 ? `<b>needs ${n.remaining} more</b>` : '<b class="good">covered</b>'}</div></div><div class="mute num" style="font-size:13px">${n.delivered} delivered · ${n.claimed} on the way · asked for ${n.asked}${coming ? '<br>Coming: ' + coming : ''}</div>${S.claims.filter((c) => c.state === 'delivered' && !c.confirmed && c.needId === n.id).map((c) => `<div class="mv"><span>${esc(c.volunteer)} says ${c.qty} arrived</span><button data-c="${c.id}">Shelter: received</button></div>`).join('')}<div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`;
+      return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num">${n.remaining > 0 ? `<b>needs ${n.remaining} more</b>` : '<b class="good">covered</b>'}</div></div><div class="mute num" style="font-size:13px">${n.delivered} delivered · ${n.claimed} on the way · ${extra(n) ? `<b class="badc">now wants only ${n.wanted}: ${extra(n)} on the way are extra</b>` : `asked for ${n.asked}`}${coming ? '<br>Coming: ' + coming : ''}</div>${S.claims.filter((c) => c.state === 'delivered' && !c.confirmed && c.needId === n.id).slice(0, 3).map((c) => `<div class="mv"><span>${esc(c.volunteer)} says ${c.qty} arrived</span><button data-c="${c.id}">Shelter: received</button></div>`).join('')}<div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`;
     }).join(''));
     const sel = $('#needPick'), picked = sel.value; paint('#needPick', S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join(''));
     if (picked && S.needs.some((n) => n.id === picked)) sel.value = picked;
     for (const box of [$('#giftPoint'), $('#shPlace')]) if (!box.options.length) box.innerHTML = S.places.map((p) => `<option>${esc(p)}</option>`).join('');
-    drawMap(); if (!writing && seen === writes) { drawLog(); drawVolunteer(); }   // a reply that crossed a tap is old news
+    drawMap(); drawStock(); if (!writing && seen === writes) { drawOffers(); drawLog(); drawVolunteer(); }
+    if (lastPlan && planFor !== wanted()) { lastPlan = null; $('#moves').innerHTML = ''; $('#planNote').textContent = 'Stock or requests changed since that plan. Press Plan deliveries again.'; }   // a reply that crossed a tap is old news
 }
 
 $('#plan').onclick = async () => {
   await refresh();
-  const r = await api('plan'); lastPlan = r.plan;
+  const r = await api('plan'); lastPlan = r.plan; planFor = wanted();
   if (!r.plan) { $('#moves').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
   $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}${m.qty === 1 ? '' : 's'} · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km < 0.05 ? 'same place' : m.km.toFixed(1) + ' km'}</span></div><button data-m="${i}">I'll take this</button></div>`).join('') : '<div class="mute">No loads to plan. Every shelter is covered, or there is no matching stock.</div>';
   const short = S.needs.reduce((a, n) => a + n.remaining, 0) - r.plan.moves.reduce((a, m) => a + m.qty, 0);
@@ -175,10 +184,11 @@ const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${w
 document.addEventListener('click', async (e) => {
   const t = e.target;
   const d = t.dataset;
-  const label = d.r ? 'Cancel' : t.textContent;
+  const label = d.r ? (d.back ? `Return to ${d.back}` : 'Cancel') : t.textContent;
   if (t.tagName === 'BUTTON' && d.r && !(armed.id === d.r && Date.now() < armed.until)) {
-    armed = { id: d.r, until: Date.now() + 4000 }; painted.clear(); drawLog(); drawVolunteer();
-    setTimeout(() => { painted.clear(); drawLog(); drawVolunteer(); }, 4100); return;
+    if (writing) return;   // another tap is still saving: redrawing now would give it a second, fresh button
+    const redraw = () => { if (!writing) { painted.clear(); drawLog(); drawVolunteer(); } };
+    armed = { id: d.r, until: Date.now() + 4000 }; redraw(); setTimeout(redraw, 4100); return;
   }
   if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take || d.p || d.c)) { t.disabled = true; t.textContent = 'Saving…'; }
   if (t.dataset.take) {
@@ -188,12 +198,12 @@ document.addEventListener('click', async (e) => {
     await refresh();
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
-  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Taken' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) say(r); await refresh(); }
-  if (d.cut) { $('#needPick').value = d.cut; $('#needQty').value = 0; await $('#changeNeed').onclick(); $('#needMsg').scrollIntoView({ block: 'center' }); }
+  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Taken' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) $('#planNote').innerHTML = `<div class="alert">Not taken: ${why(r)}. Press Plan deliveries again.</div>`; await refresh(); }
+  if (d.cut) { $('#needPick').value = d.cut; $('#needQty').value = 0; await $('#changeNeed').onclick(); $('#offers').scrollIntoView({ block: 'center' }); }
   if (d.ack) { const [claim, need] = d.ack.split('|'); const told = JSON.parse(localStorage.getItem('rl_told') || '{}'); told[claim] = need; localStorage.setItem('rl_told', JSON.stringify(told)); painted.delete('#myRuns'); drawVolunteer(); }
   if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.c) { const r = await api('confirm', { claim: d.c }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
-  if (d.d) { const r = await api('deliver', { claim: d.d }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (d.d) { const [claim, to] = d.d.split('|'); const r = await api('deliver', { claim, to }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.r) { armed = {}; const r = await api('release', { claim: d.r }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.re) {
     const [claim, need, from] = d.re.split('|'), load = S.claims.find((c) => c.id === claim);
@@ -201,24 +211,29 @@ document.addEventListener('click', async (e) => {
     await refresh();
     // The driver's page shows the change only while it is open, so the coordinator gets a ready message to send.
     const change = load && `${load.volunteer}, change of plan: take the ${load.qty} to ${needName(need)}, not to ${needName(from)}. ${driveLink()}`;
-    const note = r.ok ? `<div class="alert good">Sent to the new shelter. Every item is still accounted for.${load ? ` <a href="https://wa.me/?text=${encodeURIComponent(change)}" target="_blank" rel="noopener">Tell ${esc(load.volunteer)} on WhatsApp</a>` : ''}</div>` : `<div class="alert">${why(r)}</div>`;
-    const here = S.needs.find((n) => n.id === from), over = here && load ? Math.min(here.claimed, Math.max(0, here.claimed + here.delivered - (here.wanted ?? here.asked))) : 0;
-    if (over > 0) offerRedirects(from, over, note); else $('#needMsg').innerHTML = note;
+    const now = S.claims.find((c) => c.id === claim);
+    $('#needMsg').innerHTML = r.ok ? `<div class="alert good">Sent to the new shelter. Every item is still accounted for.${load ? ` <a href="https://wa.me/?text=${encodeURIComponent(change)}" target="_blank" rel="noopener">Tell ${esc(load.volunteer)} on WhatsApp</a>` : ''}</div>`
+      : `<div class="alert">${r.stale && now ? `Someone already sent this load to ${esc(needName(now.needId))}.` : why(r)}</div>`;
+    if (t.isConnected) { t.disabled = false; t.textContent = label; }
   }
 });
-// The brief's hard case: units are already on the road to a shelter that now wants fewer.
-function offerRedirects(id, over, note = '') {
-  const here = S.needs.find((n) => n.id === id);
-  const room = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).map((n) => ({ id: n.id, shelter: n.shelter, left: n.remaining }));
-  let surplus = over;
-  const rows = S.claims.filter((c) => isOpen(c) && c.needId === id).map((c) => {
-    if (surplus <= 0) return '';
-    const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
-    if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now.</div>`;
-    to.left -= c.qty; surplus -= c.qty;
-    return `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${to.id}|${id}">Redirect to ${esc(to.shelter)}</button></div>`;
-  }).join('');
-  $('#needMsg').innerHTML = `${note}<div class="alert"><b>${over} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter needs this item now.</div>'}</div>`;
+// The brief's hard case: loads are already on the road to a shelter that now wants fewer. Drawn from the data on
+// every refresh, so it shows on any phone, survives a reload and goes away by itself when nothing is extra.
+const extra = (n) => (n && n.wanted !== undefined ? Math.max(0, Math.min(n.claimed, n.claimed + n.delivered - n.wanted)) : 0);
+function drawOffers() {
+  paint('#offers', S.needs.filter(extra).map((here) => {
+    const room = S.needs.filter((n) => n.id !== here.id && n.type === here.type && n.remaining > 0).map((n) => ({ id: n.id, shelter: n.shelter, left: n.remaining }));
+    let surplus = extra(here);
+    const rows = S.claims.filter((c) => isOpen(c) && c.needId === here.id).sort((a, b) => a.qty - b.qty).map((c) => {
+      if (surplus <= 0) return '';
+      const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
+      if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now.</div>`;
+      const more = c.qty > surplus;   // a load moves whole
+      to.left -= c.qty; surplus -= c.qty;
+      return `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units${more ? '<br><span class="mute">The whole load moves, so this shelter will need some again.</span>' : ''}</span><button data-re="${c.id}|${to.id}|${here.id}">Redirect to ${esc(to.shelter)}</button></div>`;
+    }).join('');
+    return `<div class="alert"><b>${extra(here)} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter needs this item now.</div>'}</div>`;
+  }).join(''));
 }
 $('#changeNeed').onclick = async () => {
   const id = $('#needPick').value, typed = $('#needQty').value;
@@ -229,8 +244,7 @@ $('#changeNeed').onclick = async () => {
   if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
   if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Request updated to ${r.applied}.</div>`; return; }
   const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
-  if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">Request set to ${r.applied}. Already delivered above the new request: ${r.surplus}.</div>`; return; }
-  offerRedirects(id, onWay);
+  $('#needMsg').innerHTML = onWay ? '' : `<div class="alert good">Request set to ${r.applied}. Already delivered above the new request: ${r.surplus}.</div>`;
 };
 // Adding to the drive: one press, one record, however slow the network is.
 async function add(button, path, body, done) {
@@ -277,5 +291,5 @@ $('#reset').onclick = async () => { const rb = $('#reset');
   }
   delete rb.dataset.sure; rb.disabled = true; rb.textContent = 'Resetting…';
   const done = await api('seed', {}); painted.clear();
-  if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
+  if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; $('#addMsg').innerHTML = ''; $('#shareMsg').textContent = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
 refresh(); setInterval(() => { if (!document.hidden && !busy) refresh(); }, 2000);   // a hidden tab costs nothing

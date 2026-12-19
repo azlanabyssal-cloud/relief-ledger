@@ -38,10 +38,17 @@ async function seed(reset = true) {
 if (!(await be.snapshot()).lots.length) await seed(false);
 
 
+// Every load still on the way, and the latest 200 finished ones: a long drive must not grow each refresh without end.
+const recent = (claims) => {
+  const open = [], done = [];
+  for (const c of claims) (c.state === 'claimed' || c.state === 'picked' ? open : done).push(c);
+  return open.concat(done.sort((a, b) => b.expiresAt - a.expiresAt).slice(0, 200));
+};
+
 async function state() {
   let s = await be.state();
   if (!s.lots.length) { await seed(false); s = await be.state(); }   // a visitor's data expires after 24 h
-  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, places: Object.keys(KM), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: Object.fromEntries(s.needs.map((n) => [n.id, whereIs(n)])) } };
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, claims: recent(s.claims), places: Object.keys(KM), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: Object.fromEntries(s.needs.map((n) => [n.id, whereIs(n)])) } };
 }
 
 async function planNow() {
@@ -123,7 +130,7 @@ async function route(method, pathname, b = {}, authHeader) {
     if (pathname === '/api/shelter') return json(200, await be.addShelter(b.id || `N-${randomUUID().slice(0, 8)}`, b.shelter.trim().toWellFormed(), b.type, b.asked, b.priority, b.place));
     if (pathname === '/api/confirm') return json(200, await be.confirm(b.claim));
     if (pathname === '/api/pickup') return json(200, await be.pickup(b.claim));
-    if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
+    if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim, typeof b.to === 'string' ? b.to : undefined));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
     if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));
     if (pathname === '/api/reassign') return json(200, await be.reassign(b.claim, b.need, b.from));

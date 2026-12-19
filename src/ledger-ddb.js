@@ -102,6 +102,7 @@ async function onClaim(db, claimId, build, allowed = isOpen) {
     if (!allowed(c.state)) break;   // the guard below pins the state we read, so it must be a legal one to leave
     const ops = await build(c);
     if (!ops) return { ok: false, reason: 'unknown claim or need' };
+    if (!Array.isArray(ops)) return ops;   // a refusal decided from the claim as it is now
     try { await send(db, ops); return { ok: true }; }
     catch (e) {
       if (!isCancel(e)) throw e;
@@ -129,10 +130,11 @@ const freeNeed = (db, n, q) => {
 const withTable = (db, item) => { item.Update.TableName = db.table; return item; };
 const claimGuard = (claimId, c, to) => ({ Update: { TableName: null, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :to', ConditionExpression: '#s = :c AND needId = :n', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':to': to, ':c': c.state, ':n': c.needId } } });
 
-export const deliver = (db, claimId) => onClaim(db, claimId, (c) => [
+// `to`: the shelter the person tapping believes the load is for (the write is also conditional on needId).
+export const deliver = (db, claimId, to) => onClaim(db, claimId, (c) => (to !== undefined && c.needId !== to ? { ok: false, stale: true, reason: 'this load was redirected: check where it goes now' } : [
   withTable(db, claimGuard(claimId, c, 'delivered')),
   { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
-]);
+]));
 
 export const release = (db, claimId, allowed = isOpen) => onClaim(db, claimId, async (c) => {
   const need = await get(db, `need#${c.needId}`);
@@ -321,6 +323,7 @@ export async function clearItems(db) {
 
 export async function sweep(db, now = Date.now()) {
   const expired = (await snapshot(db)).filter((i) => i.pk.startsWith('claim#') && i.state === 'claimed' && i.expiresAt <= now);
+  expired.splice(500);   // one call stays well inside the function timeout; the 5-minute job takes the rest
   // One shelter's claims are released in turn (they write the same record); different shelters in parallel.
   const byNeed = Map.groupBy(expired, (c) => c.needId);
   const counts = await Promise.all([...byNeed.values()].map(async (cs) => { let n = 0; for (const c of cs) if ((await release(db, c.id, (s) => s === 'claimed')).ok) n++; return n; }));

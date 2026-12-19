@@ -88,9 +88,11 @@ export function addShelter(store, id, shelter, type, asked, priority, place) {
 // Delivered: the units leave `claimed` and become `delivered`.
 // The transaction is the rule; this only puts a refusal into the same words both engines use.
 const closed = (r, claimId) => (r.ok || r.failed !== claimKey(claimId) ? r : { ...r, reason: 'not in claimed state' });
-export function deliver(store, claimId) {
+// `to` is the shelter the person tapping believes the load is for; it is refused if the load has been redirected.
+export function deliver(store, claimId, to) {
   const c = store.get(claimKey(claimId));
   if (!c) return { ok: false, reason: 'unknown claim' };
+  if (to !== undefined && isOpen(c.state) && c.needId !== to) return { ok: false, stale: true, reason: 'this load was redirected: check where it goes now' };
   return closed(store.transact([
     { key: claimKey(claimId), check: (x) => x && isOpen(x.state), apply: (x) => ({ ...x, state: 'delivered' }) },
     { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, delivered: n.delivered + c.qty, v: n.v + 1 }) },
