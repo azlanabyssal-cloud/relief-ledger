@@ -1,7 +1,7 @@
-# node scripts/linearize.js <function-url> 40 8 6   (19 Dec 2026, commit 3133ca0, MaxConcurrency=50, from one laptop in India, app in Sydney)
-seed 534363
-40 histories, 1960 requests from 8 concurrent clients (1916 overlapped another request); 682 writes granted, 0 answered busy
-refused for lack of stock: 62, shelter already full: 95
+# node scripts/linearize.js <function-url> 40 8 6   (19 Dec 2026, commit 04eb3f5, MaxConcurrency=50, from one laptop in India, app in Sydney)
+seed 211373
+40 histories, 1960 requests from 8 concurrent clients (1918 overlapped another request); 691 writes granted, 0 answered busy
+refused for lack of stock: 81, shelter already full: 83
 linearizable: 40/40
 control, one unit added to one point in the last read: rejected 40/40
 control, a granted claim reported as refused: rejected 16/16

@@ -1,4 +1,4 @@
-# node scripts/prove.js <function-url>   (19 Dec 2026, commit 3133ca0, MaxConcurrency=50, from one laptop in India, app in Sydney)
+# node scripts/prove.js <function-url>   (19 Dec 2026, commit 04eb3f5, MaxConcurrency=50, from one laptop in India, app in Sydney)
 PASS  500 volunteers want the same 50 blankets
       granted 50, refused 450, books balance
 PASS  one request sent 100 times (lost replies, double taps)
@@ -14,11 +14,11 @@ PASS  1,000 mixed actions with 80 page reads in between
 ┌─────────┬──────────────────────────────────────────────────────────┬────────┬──────────┬────────┬────────┬─────┬─────────────┬─────────┐
 │ (index) │ step                                                     │ result │ requests │ p50 ms │ p99 ms │ 5xx │ retried 429 │ seconds │
 ├─────────┼──────────────────────────────────────────────────────────┼────────┼──────────┼────────┼────────┼─────┼─────────────┼─────────┤
-│ 0       │ '500 volunteers want the same 50 blankets'               │ 'PASS' │ 501      │ 346    │ 7617   │ 0   │ 0           │ 10.2    │
-│ 1       │ 'one request sent 100 times (lost replies, double taps)' │ 'PASS' │ 101      │ 1409   │ 4421   │ 0   │ 0           │ 6.7     │
-│ 2       │ '300 bad requests'                                       │ 'PASS' │ 301      │ 2405   │ 8490   │ 0   │ 0           │ 11.6    │
-│ 3       │ 'shelter cuts its request while the load is travelling'  │ 'PASS' │ 4        │ 322    │ 348    │ 0   │ 0           │ 2.3     │
-│ 4       │ 'reset pressed while 200 claims are arriving'            │ 'PASS' │ 203      │ 3524   │ 9261   │ 0   │ 0           │ 11.9    │
-│ 5       │ '1,000 mixed actions with 80 page reads in between'      │ 'PASS' │ 1002     │ 517    │ 2219   │ 0   │ 0           │ 6       │
+│ 0       │ '500 volunteers want the same 50 blankets'               │ 'PASS' │ 501      │ 331    │ 6602   │ 0   │ 0           │ 8.2     │
+│ 1       │ 'one request sent 100 times (lost replies, double taps)' │ 'PASS' │ 101      │ 1309   │ 1432   │ 0   │ 0           │ 2.2     │
+│ 2       │ '300 bad requests'                                       │ 'PASS' │ 301      │ 436    │ 830    │ 0   │ 124         │ 2.3     │
+│ 3       │ 'shelter cuts its request while the load is travelling'  │ 'PASS' │ 4        │ 320    │ 323    │ 0   │ 0           │ 1.7     │
+│ 4       │ 'reset pressed while 200 claims are arriving'            │ 'PASS' │ 203      │ 948    │ 1632   │ 0   │ 190         │ 3.2     │
+│ 5       │ '1,000 mixed actions with 80 page reads in between'      │ 'PASS' │ 1002     │ 306    │ 1132   │ 0   │ 206         │ 3.6     │
 └─────────┴──────────────────────────────────────────────────────────┴────────┴──────────┴────────┴────────┴─────┴─────────────┴─────────┘
 dropped connections resent: 0
