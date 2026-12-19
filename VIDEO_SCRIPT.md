@@ -1,34 +1,55 @@
 # Video script (under 3:00)
 
-Read the **Say** column aloud in your own voice. Check each line against the deployed app before recording.
-If you deploy a change before recording, check these claims again.
-
-## Before you record
-- Open the live link in **two narrow windows side by side** in the same browser, one ending `?v=Asha` and one `?v=Ravi`. They share one demo ledger. (This needs the latest code to be deployed.)
-- Press **Reset demo data**. In "Shelter requests", set the Night shelter to **10** and press Update request. Now only one volunteer can take that load.
-- Rehearse the double tap: tap **I'll take 10** in window 1, then in window 2 within a second (the page refreshes every 2 seconds).
-- Have AWS console tabs ready: the Lambda function, the DynamoDB table items, the CloudWatch alarms. Hide the account number and email.
-- Record at 1080p. Speak slower than feels natural.
+Read the **Say** column in your own voice. About 299 spoken words; the video ends near 2:46.
+Every label and number was checked against the app's code. Check them once more on the live page while rehearsing.
 
 ## Script
 
-| Time | Show | Say |
+| Time | Show (exact clicks) | Say |
 |---|---|---|
-| 0:00 | Two windows side by side | "Picture a cold night. A shelter needs ten blankets. Asha and Ravi see it at the same moment, and both say: I'll take it." (The sites and names are made up.) |
-| 0:12 | Tap in window 1, then window 2 | "One gets it. The other is told why not, right away. Without this, two people could drive across town and another shelter gets nothing." |
-| 0:27 | Phone view, header totals | "This is Relief Ledger. Every blanket, counted once. On hand, plus on the way, plus delivered, always equals what was donated." |
-| 0:42 | Tap Delivered | "A volunteer sees what is needed and where to pick it up, takes a load, and taps Delivered. That is the whole job." |
-| 0:57 | New claim, then lower that shelter's request, tap Redirect | "Plans change mid-route. A shelter now needs less while blankets are already travelling. The app says how many, and redirects them." |
-| 1:17 | Plan deliveries | "For the coordinator, one button plans what is left: highest need first, then the least driving." |
-| 1:30 | Architecture diagram, then console: Lambda, DynamoDB | "It runs on AWS. One Lambda function behind a function URL, and DynamoDB. Each claim is a single transaction with conditions, so the database decides who wins, not my code." |
-| 1:50 | CloudWatch alarms | "Structured logs, traces and alarms are part of the template." |
-| 1:56 | `test/unique-ids.test.js` | "Testing it for real broke it twice. First, on AWS: two copies of my function created the same claim ID. The replies said fifty-two grants for fifty blankets, while the database stayed at fifty. A random ID fixed it." |
-| 2:14 | `test/reset-race.test.js` | "Second: pressing Reset while claims were arriving left the books wrong, three times out of three. Now Reset builds a fresh copy and switches to it in one write. Three out of three clean." |
-| 2:31 | `scripts/modelcheck.js` output | "A model checker also tried every move from every reachable state of a small ledger: ninety-eight million transitions, no violations. It did not cover Reset, which is why that bug got through. Under a rush of a thousand on AWS, the slowest one percent fell from eleven seconds to under two, measured from one laptop with at most two hundred requests in flight." |
-| 2:46 | README limits, then the app | "The data is synthetic and sign-in is not on yet. Next is a pilot with one real drive. Built with Claude Code." |
+| 0:00 | Two windows, `?v=Asha` left and `?v=Ravi` right, with the `on.aws` address visible. Point at "Night shelter, Bus stand needs 10 blankets" in each | A winter night in Kurnool. A night shelter needs ten blankets. Asha and Ravi both want to help. The story and data are made up. |
+| 0:13 | Night shelter row: **I'll take 10** in Asha's window, then in Ravi's. Hold on "It is yours. Tap Delivered after you hand it over." and "Not taken: shelter no longer needs that many" | Asha taps first. Then Ravi, on an old screen. Asha gets the load. Ravi is told no, and why. |
+| 0:23 | Asha's header: "Running on DynamoDB", "Every item is accounted for", "140 in stock + 10 on the way + 0 delivered = 150 of 150" | So he does not drive for nothing. This is Relief Ledger. It counts blankets and jackets. In stock, on the way and delivered must add up. |
+| 0:36 | Asha: **What shelters need**, Night shelter selected, type **0**, **Update request**. Hold on "10 already on the way" | Now the plan changes. The shelter needs no more blankets. But Asha is already on the way. |
+| 0:45 | **Redirect to Old-age home, Nandyal Road**. Hold on "Sent to the new shelter. Every item is still accounted for." | The app warns me. One tap sends her to the old-age home. |
+| 0:52 | Ravi: in "Old-age home, Nandyal Road needs 20 blankets", **I'll take 10**. Header: 130 + 20 + 0 | Ravi is not left out. He takes ten for the same home. |
+| 0:59 | Asha: in "You are carrying 10 from GPREC to Old-age home, Nandyal Road", **Delivered**. Header: 130 + 10 + 10 = 150 of 150 | Asha delivers. The numbers still add up. |
+| 1:05 | Asha: **Delivery plan**, **Plan deliveries**. Frame the four rows, including both rows to "Children's home, Kallur" (20 and 15 jackets) | One button plans the rest. Jackets are short, so the children's home gets all it needs. |
+| 1:15 | Lambda console, function overview, Sydney region, Function URL visible | This runs on AWS. One Lambda function serves the page and the API. |
+| 1:23 | DynamoDB, Explore items, Scan with `volunteer` = `Asha` and `state` = `delivered`. Open the item: `needId N2`, `qty 10` | Here is Asha's delivery in DynamoDB. New shelter, N two. State, delivered. |
+| 1:32 | CloudWatch, app log group, Search all log streams, `"refused"` (with quotes). Open the event from this take | Here is the refused tap in CloudWatch. Every saved claim is one DynamoDB transaction. The database itself checks the stock. |
+| 1:43 | App line "Last scheduled audit ... 0 broken", then CloudWatch alarms (three) | A job checks the books every five minutes. Alarms exist, but notify nobody yet. |
+| 1:51 | `docs/aws-mechanisms.txt`: the six PASS lines. Caption: "Live AWS, 19 December. One laptop, at most 200 requests in flight." | On the live app, five hundred claims went for fifty blankets. At most two hundred at once, from my laptop. Exactly fifty got yes. Five more tests like this passed. |
+| 2:07 | `test/unique-ids.test.js`, top comment | Testing broke my app too. On AWS, two copies of my function could make the same claim ID. |
+| 2:16 | Same file, highlight "so they are random" | One person could hear yes and get nothing. Random IDs fixed it. |
+| 2:24 | `test/reset-race.test.js`, the comment and test name | Reset during claims also broke the count. Now Reset switches to a fresh copy in one write. |
+| 2:33 | App, "Next, in order" list, then the footer "Demo data is synthetic..." End at 2:46 | No real shelter has used this, and there is no sign-in yet. Next is one real drive. The goal: on a cold night, nobody drives for nothing. |
 
-Spoken words: about 330, which is under three minutes at a calm pace.
+## Before recording
+**Must be true**
+- [ ] The two windows show different volunteers: a load taken in Asha's window does not appear under "You are carrying" in Ravi's.
+- [ ] The header says "Running on DynamoDB".
+- [ ] All three CloudWatch alarms are OK (the throttle alarm fires for a while after a load test), and the audit line says 0 broken.
+
+**Set up**
+- [ ] Two windows in the same browser profile, one ending `?v=Asha`, one `?v=Ravi`, each wider than 600 px.
+- [ ] In Asha's window: **Reset demo data**, then Night shelter **10**, **Update request** ("Updated to 10."). Reload both windows.
+- [ ] Rehearse the double tap. Ravi's tap must land within 2 seconds, before his page refreshes. If his row has vanished, set up again.
+- [ ] Rehearse the DynamoDB filter. If nothing shows, use "Retrieve next page".
+
+**Recording**
+- [ ] Record the app first, then the AWS console. Do not press Reset in between: it removes that take's items.
+- [ ] Hide the account ID (also inside the function ARN), email, bookmarks and notifications.
+- [ ] Record the voice after the screen, add subtitles, cut loading waits, keep it under 3:00. Upload to YouTube and open the link signed out.
+- [ ] Claim no driving saving: the grey line under the plan reads 0.0% on this demo data.
 
 ## Do not say
-- "Fully secure", "never fails" or "zero bugs".
-- Any latency figure without its scope: one laptop, not a distributed load.
+- "Fully secure", "never fails", "zero bugs", "first", or that anyone real has used it.
+- Any speed figure without its scope.
+
+## 3 alternative openings
+Each replaces the 0:00 line.
+1. "Two volunteers. One load of blankets. Both tap. What happens? The story and data are made up."
+2. "Imagine you cross town on a cold night, and nobody needs your blankets. This story and data are made up."
+3. "A night shelter needs ten blankets. Two people are ready to go. Only one should. The story and data are made up."
+
