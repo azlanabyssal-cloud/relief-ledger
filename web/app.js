@@ -49,13 +49,13 @@ function showProof(path, out, ms, id) {
   const what = out.duplicate ? 'seen before: nothing was counted twice' : out.ok ? DID[path] : `refused (${out.reason || out.error}): nothing was written`;
   const by = S?.engine === 'DynamoDB' ? 'DynamoDB' : 'Test mode, no database';
   $('#proof').innerHTML = `<b>${by}</b> · ${esc(what)} · ${ms} ms${id ? ` · request <code>${esc(id.slice(0, 8))}</code>` : ''}`;
-  $('#proof').hidden = false; clearTimeout(proofTimer); proofTimer = setTimeout(() => { $('#proof').hidden = true; }, 9000);
+  $('#proof').hidden = false; clearTimeout(proofTimer); proofTimer = setTimeout(() => { $('#proof').hidden = true; }, 6000);
 }
 const driveLink = () => `${location.origin}${location.pathname}?drive=${sandbox}`;
 // Directions to the (made-up) spot, in the phone's own maps app.
 const way = (at) => (at ? `<a class="way" href="https://www.google.com/maps/dir/?api=1&destination=${at.lat},${at.lon}" target="_blank" rel="noopener">Directions</a>` : '');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let armed = {}, readAt = '', S = null, lastPlan = null, planFor = '', busy = null, writing = 0, writes = 0;
+let askedShown = false, armed = {}, readAt = '', S = null, lastPlan = null, planFor = '', busy = null, writing = 0, writes = 0;
 // ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
 // Every browser is its own volunteer, so two phones on one drive never mistake each other's loads for their own.
 const spare = localStorage.getItem('rl_spare') || 'Volunteer-' + crypto.randomUUID().slice(0, 4);
@@ -72,7 +72,14 @@ const needName = (id) => S.needs.find((n) => n.id === id)?.shelter || id;
 
 // Write only when something changed: redrawing every 2 s made the page flicker and replaced buttons under the finger.
 const painted = new Map();
-const paint = (sel, html) => { if (painted.get(sel) !== html) { painted.set(sel, html); $(sel).innerHTML = html; } };
+const paint = (sel, html) => {
+  if (painted.get(sel) === html) return;
+  painted.set(sel, html);
+  const box = $(sel), at = document.activeElement;
+  const mark = box.contains(at) && [...at.attributes].find((x) => x.name.startsWith('data-'));
+  box.innerHTML = html;
+  if (mark) box.querySelector(`[${mark.name}="${CSS.escape(mark.value)}"]`)?.focus({ preventScroll: true });
+};
 
 function drawMap() {
   const pts = [...Object.values(S.where.lots), ...Object.values(S.where.needs)];
@@ -129,7 +136,9 @@ function drawVolunteer() {
     const q = Math.min(10, n.remaining, lot.available);
     return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}${n.remaining === 1 ? '' : 's'}<br><span class="mute">Pick up at ${esc(lot.point)}</span> ${way(S.where.lots[lot.id])}</span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
   }).join('') || '<div class="mute">Every shelter request is on the way or delivered.</div>';
-  paint('#myRuns', runs); paint('#jobs', jobs);
+  const first = mine.map((c) => S.needs.find((n) => n.id === c.needId)).find((n) => n && !extra(n) && (n.wanted ?? n.asked) > 0);
+  const demo = first && !$('#reset').hidden ? `<div class="actions"><button data-cut="${first.id}">Demo: now the shelter needs none</button></div>` : '';
+  paint('#myRuns', runs + demo); paint('#jobs', jobs);
 }
 
 // A refresh asked for while one is running waits, then reads again, so the screen never shows the older answer.
@@ -164,6 +173,7 @@ async function load() {
       return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num">${n.remaining > 0 ? `<b>needs ${n.remaining} more</b>` : extra(n) ? `<b>${extra(n)} too many coming</b>` : '<b class="good">covered</b>'}</div></div><div class="mute num" style="font-size:13px">${n.delivered} delivered · ${n.claimed} on the way · ${extra(n) ? `<b class="badc">now wants only ${n.wanted}: ${extra(n)} on the way are extra</b>` : `asked for ${n.asked}`}${coming ? '<br>Coming: ' + coming : ''}</div>${S.claims.filter((c) => c.state === 'delivered' && !c.confirmed && c.needId === n.id).slice(0, 3).map((c) => `<div class="mv"><span>${esc(c.volunteer)} says ${c.qty} arrived</span><button data-c="${c.id}">Shelter: received</button></div>`).join('')}<div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`;
     }).join(''));
     const sel = $('#needPick'), picked = sel.value; paint('#needPick', S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join(''));
+    if (!askedShown) { askedShown = true; showAsked(); }
     if (picked && S.needs.some((n) => n.id === picked)) sel.value = picked;
     for (const box of [$('#giftPoint'), $('#shPlace')]) if (!box.options.length) box.innerHTML = S.places.map((p) => `<option>${esc(p)}</option>`).join('');
     drawMap(); drawStock(); if (!writing && seen === writes) { drawOffers(); drawLog(); drawVolunteer(); }
@@ -173,6 +183,8 @@ async function load() {
 $('#plan').onclick = async () => {
   await refresh();
   const r = await api('plan'); lastPlan = r.plan; planFor = wanted();
+  // Loads of at most 10: one volunteer can carry one, and another shelter can take it if the request changes.
+  if (r.plan) r.plan.moves = r.plan.moves.flatMap((m) => Array.from({ length: Math.ceil(m.qty / 10) }, (_, i) => ({ ...m, qty: Math.min(10, m.qty - 10 * i) })));
   if (!r.plan) { $('#moves').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
   $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}${m.qty === 1 ? '' : 's'} · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km < 0.05 ? 'same place' : m.km.toFixed(1) + ' km'}</span></div><button data-m="${i}">I'll take this</button></div>`).join('') : '<div class="mute">No loads to plan. Every shelter is covered, or there is no matching stock.</div>';
   const short = S.needs.reduce((a, n) => a + n.remaining, 0) - r.plan.moves.reduce((a, m) => a + m.qty, 0);
@@ -194,7 +206,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">This load is yours. Tap Delivered after you hand it over.<div class="actions"><button data-cut="${need}">Demo: now the shelter needs none</button></div></div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
     await refresh();
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
@@ -227,7 +239,7 @@ function drawOffers() {
     const rows = S.claims.filter((c) => isOpen(c) && c.needId === here.id).sort((a, b) => a.qty - b.qty).map((c) => {
       if (surplus <= 0) return '';
       const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
-      if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now.</div>`;
+      if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now. Cancel or return it under "Who is carrying what" to put it back in stock.</div>`;
       const more = c.qty > surplus;   // a load moves whole
       to.left -= c.qty; surplus -= c.qty;
       return `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units${more ? '<br><span class="mute">The whole load moves, so this shelter will need some again.</span>' : ''}</span><button data-re="${c.id}|${to.id}|${here.id}">Redirect to ${esc(to.shelter)}</button></div>`;
@@ -235,6 +247,8 @@ function drawOffers() {
     return `<div class="alert"><b>${extra(here)} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter needs this item now.</div>'}</div>`;
   }).join(''));
 }
+const showAsked = () => { const n = S?.needs.find((x) => x.id === $('#needPick').value); if (n) $('#needQty').value = n.wanted ?? n.asked; };
+$('#needPick').onchange = showAsked;
 $('#changeNeed').onclick = async () => {
   const id = $('#needPick').value, typed = $('#needQty').value;
   if (!/^\d+$/.test(typed)) { $('#needMsg').innerHTML = '<div class="alert">Enter a whole number, 0 or more.</div>'; return; }
@@ -293,3 +307,5 @@ $('#reset').onclick = async () => { const rb = $('#reset');
   const done = await api('seed', {}); painted.clear();
   if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; $('#addMsg').innerHTML = ''; $('#shareMsg').textContent = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
 refresh(); setInterval(() => { if (!document.hidden && !busy) refresh(); }, 2000);   // a hidden tab costs nothing
+
+$('#proof').onclick = () => { $('#proof').hidden = true; };
