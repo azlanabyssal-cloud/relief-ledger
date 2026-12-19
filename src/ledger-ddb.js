@@ -33,6 +33,7 @@ export const addNeed = (db, id, shelter, type, asked, extra = {}) => put(db, { p
 const get = async (db, pk) => (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk }, ConsistentRead: true }))).Item;
 
 const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === volunteer && c.lotId === lotId && c.needId === needId && c.qty === qty;
+const RESET = 'the demo data was reset, try again';   // Reset discards the old copy while requests are in flight
 const isCancel = (e) => e.name === 'TransactionCanceledException';
 // On real DynamoDB, two transactions touching the same item at the same moment can be cancelled with
 // TransactionConflict (not a failed condition). That is "try again", not "you lost": retry with jitter.
@@ -65,7 +66,7 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
   if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
   // Say no from the read when there is already not enough: a doomed transaction costs double and collides with
   // the winners. The read is only a shortcut; the conditions below still decide every claim that is granted.
-  const reasonFor = (l, n) => (l.available < qty ? 'lot no longer has that many' : n.remaining < qty ? 'shelter no longer needs that many' : null);
+  const reasonFor = (l, n) => (!l || !n ? RESET : l.available < qty ? 'lot no longer has that many' : n.remaining < qty ? 'shelter no longer needs that many' : null);
   const short = async () => reasonFor(...await Promise.all([get(db, `lot#${lotId}`), get(db, `need#${needId}`)]));
   if (reasonFor(lot, need)) {
     const twin = await get(db, `claim#${claimId}`);   // our own earlier attempt may be what used up the stock
@@ -85,6 +86,7 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
     const again = await get(db, `claim#${claimId}`);   // a twin request of ours may have won a moment ago
     if (again && sameClaim(again, volunteer, lotId, needId, qty)) return { ok: true, duplicate: true };
     if (isConflict(e)) return { ok: false, reason: (await short()) || 'busy, try again' };
+    if (!(await get(db, `lot#${lotId}`))) return { ok: false, reason: RESET };
     return { ok: false, reason: r[0]?.Code === 'ConditionalCheckFailed' ? 'lot no longer has that many' : r[1]?.Code === 'ConditionalCheckFailed' ? 'shelter no longer needs that many' : 'duplicate claim id' };
   }
 }
@@ -307,7 +309,12 @@ export async function clearItems(db) {
   let key;
   do {
     const r = await db.doc.send(new QueryCommand({ TableName: db.table, ConsistentRead: true, ExclusiveStartKey: key }));
-    await Promise.all(r.Items.map((i) => db.doc.send(new DeleteCommand({ TableName: db.table, Key: { pk: i.pk } }))));
+    await Promise.all(r.Items.map(async (i) => {
+      for (let t = 0; ; t++) {   // a claim still in flight may hold the item for a moment
+        try { return await db.doc.send(new DeleteCommand({ TableName: db.table, Key: { pk: i.pk } })); }
+        catch (e) { if (!(e.name === 'TransactionConflictException' || isTransient(e)) || t >= 12) throw e; await new Promise((ok) => setTimeout(ok, Math.random() * 20 * (t + 1))); }
+      }
+    }));
     key = r.LastEvaluatedKey;
   } while (key);
 }

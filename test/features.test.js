@@ -234,3 +234,24 @@ test('the database itself refuses a second copy of a donation when the request s
   assert.deepEqual([again.ok, again.duplicate], [true, true]);
   assert.equal((await ddb.snapshot(db)).find((i) => i.pk === 'lot#L1').total, 85);
 });
+
+// Reset throws away the old copy of the data while claims against it are still running.
+test('a claim whose data is reset under it gets an answer, not a server error (dynamodb)', { skip }, async () => {
+  const db = ddb.connect({ endpoint, table: `gone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }); await ddb.createTable(db);
+  await ddb.addLot(db, 'L1', 'GPREC', 'blanket', 60); await ddb.addNeed(db, 'N1', 'A', 'blanket', 50);
+  let wipe = true;   // the reset lands after the claim has read the data and before it writes
+  const doc = { send: async (cmd) => { if (wipe && cmd.input?.TransactItems) { wipe = false; await ddb.clearItems(db); } return db.doc.send(cmd); } };
+  assert.deepEqual(await ddb.claim({ ...db, doc }, 'c1', 'v', 'L1', 'N1', 5), { ok: false, reason: 'the demo data was reset, try again' });
+  assert.equal((await ddb.snapshot(db)).length, 0);
+});
+
+// DynamoDB refuses a delete while a transaction holds the item; Reset has to try again, not fail.
+test('a reset that collides with a running claim still finishes (dynamodb)', { skip }, async () => {
+  const db = ddb.connect({ endpoint, table: `busy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }); await ddb.createTable(db);
+  await ddb.addLot(db, 'L1', 'GPREC', 'blanket', 60);
+  let refuse = 3;
+  const doc = { send: async (cmd) => { if (cmd.constructor.name === 'DeleteCommand' && refuse > 0) { refuse--; throw Object.assign(new Error('Transaction is ongoing for the item'), { name: 'TransactionConflictException' }); } return db.doc.send(cmd); } };
+  await ddb.clearItems({ ...db, doc });
+  assert.equal(refuse, 0);
+  assert.equal((await ddb.snapshot(db)).length, 0);
+});

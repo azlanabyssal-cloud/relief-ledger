@@ -49,7 +49,7 @@ Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](E
 2. `npm install && DDB_ENDPOINT=http://localhost:8000 node src/server.js`, then open http://localhost:3000
 3. Open a second window at http://localhost:3000/?v=Ravi (the first can be `/?v=Asha`). In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Tap **I'll take 10** for the Night shelter in both, the second within 2 seconds (before that page refreshes): one gets it, the other is told why not.
 4. Now set the Night shelter to 0 and press **Update request**: it says 10 are already on the way. Press **Redirect to …**. Then **Plan deliveries**. Last, press **Reset demo data** and then **Run test** (200 claims at once; this button is turned off on the public AWS link). Expect exactly 50 to win and 150 to be refused.
-No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 98 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
+No Docker? `node src/server.js` runs the same rules on an in-memory store (the page labels it, and its "race" is not a true race because JavaScript runs those calls one after another). `npm test` runs 100 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
 
 ## What is real, measured
 | Claim | Evidence |

@@ -136,9 +136,11 @@ async function route(method, pathname, b = {}, authHeader) {
       return json(200, { engine: be.name, volunteers: n, won: rs.filter((r) => r.ok).length, refused: rs.filter((r) => !r.ok).length, ms: Date.now() - t0, audit: await be.audit() });
     }
     return json(404, { error: 'not found' });
-  } catch (e) { return json(500, { error: String(e.message || e) }); }
+  } catch (e) { return failure(e); }
 }
 const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'confirm', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
+// The cause goes to the log, never to the visitor.
+const failure = (e) => ({ ...json(500, { ok: false, reason: 'server error, try again', error: 'server error' }), cause: `${e?.name}: ${e?.message}`.slice(0, 300) });
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
 
 // Observability: every request gets an id (the caller's x-request-id, else a new one), is timed, and writes ONE
@@ -161,13 +163,14 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
       }   // over the limit: they see the shared ledger, so the page still works
     }
     out = mine ? await current.run(mine, () => route(method, pathname, b, authHeader)) : await route(method, pathname, b, authHeader);
-  } catch (e) { out = json(500, { error: String(e.message || e) }); }
+  } catch (e) { out = failure(e); }
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route'], []], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
-    Route: ROUTES.has(pathname) ? pathname : 'other', path: pathname.slice(0, 200), method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
-  return { ...out, headers: { 'x-request-id': id } };
+    Route: ROUTES.has(pathname) ? pathname : 'other', path: pathname.slice(0, 200), method, status: out.code, requestId: id, verdict, error: out.cause, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
+  const { cause, ...answer } = out;
+  return { ...answer, headers: { 'x-request-id': id } };
 }
 
 // Every ledger there is: the shared one and each visitor's. Used by the scheduled audit.
