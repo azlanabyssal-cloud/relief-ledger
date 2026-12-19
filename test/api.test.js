@@ -34,9 +34,10 @@ test('api: deliver, release, reassign and need changes validate their inputs', a
 test('api: a script-tag volunteer name is rejected or stored as plain data, and the page escapes names', async () => {
   const r = await post('/api/claim', { volunteer: '<img src=x onerror=alert(1)>', lot: 'L1', need: 'N1', qty: 1 });
   assert.ok([200].includes(r.code));                      // allowed as data (<= 40 chars) ...
-  const page = (await handle('GET', '/')).body;           // ... so the page must escape it on output
-  assert.match(page, /const esc = /);
-  assert.ok(!/innerHTML = .*\$\{c\.volunteer\}/.test(page), 'volunteer name must go through esc()');
+  const script = (await handle('GET', '/app.js')).body;    // ... so the page's script must escape it on output
+  assert.match(script, /const esc = /);
+  // every free-text value put into HTML goes through esc(); a bare one of these would run what a stranger typed
+  for (const bare of ['${c.volunteer}', '${n.shelter}', '${l.point}', '${r.reason}', '${r.error}']) assert.ok(!script.includes(bare), `${bare} must go through esc()`);
 });
 
 test('server: bad JSON and oversized bodies get a 400 and the process keeps serving', async () => {
