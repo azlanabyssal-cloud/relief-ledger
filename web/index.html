@@ -49,6 +49,10 @@
   @media (max-width: 600px) { .lede { padding:10px 12px 0; } }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   @media (max-width: 600px) { .vbtns { width:100%; flex-shrink:1; justify-content:flex-start; } .vbtns button.go { flex:1; } .top { position:static; } #map text { font-size:18px; } }
+  .path a { color:var(--acc); } #volunteer, #volMsg, #offers { scroll-margin-top:100px; }
+  #stock div { padding:6px 0; border-top:1px solid var(--line); } #stock div:first-child { border-top:0; }
+  .shelter .h .num { white-space:nowrap; } #myName { max-width:220px; } label { white-space:nowrap; }
+  @media (max-width:600px) { .top { gap:8px; } .brand small { display:none; } .brand { width:100%; } .stock { width:100%; order:3; padding:6px 10px; } .engine { margin-left:0; } #reset { margin-left:auto; } }
 </style>
 </head>
 <body>
@@ -62,9 +66,9 @@
   <button id="reset" class="warn">Reset demo data</button>
 </div>
 
+<p class="lede"><b>Winter blanket drives:</b> two volunteers want the last blankets, <b>only one gets them.</b> A shelter asks for fewer, <b>redirect the load.</b></p>
+<nav class="path" aria-label="Suggested walkthrough"><b>Try it here</b><a href="#volunteer">1 Tap I'll take 10</a><a href="#volMsg">2 Then tap Demo: now the shelter needs none</a><a href="#offers">3 Tap Redirect</a></nav>
 <div class="path" id="proofLine" hidden></div>
-<p class="lede">Two volunteers want the last blankets: <b>only one gets them.</b> A shelter asks for fewer: <b>you can send the load to another shelter.</b> Every item stays counted.</p>
-<div class="path" aria-label="Suggested walkthrough"><b>Try it</b><span id="walkStress">1 Take a load</span><span>2 A shelter asks for fewer</span><span>3 Redirect the load</span><span>4 Plan deliveries</span></div>
 <main>
   <section class="full" id="volunteer">
     <h2>Volunteers: take a load</h2>
@@ -75,7 +79,7 @@
   </section>
   <section>
     <h2>Stock at each collection point</h2>
-    <div id="stock" class="log"></div>
+    <div id="stock"></div>
   </section>
   <section>
     <h2>Map (made-up sites around Kurnool)</h2>

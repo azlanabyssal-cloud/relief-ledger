@@ -1,6 +1,6 @@
 # Architecture, as built
 
-![Architecture](docs/architecture.svg)
+![Architecture](architecture.svg)
 
 ## One request
 Browser page → Lambda Function URL → `src/app.js` → ledger (`src/ledger-ddb.js`) → one DynamoDB table.

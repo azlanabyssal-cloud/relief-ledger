@@ -6,9 +6,34 @@ For volunteer coordinators who run winter blanket and jacket drives. Relief Ledg
 
 **What AWS does:** one Lambda function serves the page and the API. Each claim is one DynamoDB transaction with conditions, so the database decides who gets the stock. A second Lambda job audits the counts every 5 minutes.
 
-**Not done:** no real shelter has used it, and all stock, requests and priorities are made up. The public demo has no sign-in. It is English only and sends no SMS or WhatsApp notifications.
+A prototype on made-up data: no real shelter has used it yet. [What it does not do](#limits).
 
 Built for Winter Hacks 2026 (the "Blanket Run" brief).
+
+[![tests](https://github.com/azlanabyssal-cloud/relief-ledger/actions/workflows/test.yml/badge.svg)](https://github.com/azlanabyssal-cloud/relief-ledger/actions/workflows/test.yml)
+
+![A shelter has cut its request while blankets are on the way; the page offers another shelter for that load](docs/screenshot.png)
+
+## Try it in 90 seconds (nothing to install)
+1. Open [the live demo](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha) and, in a second window of the same browser, [the same page as Ravi](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Ravi).
+2. In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Tap **I'll take 10** for the Night shelter in both, the second within 2 seconds: one gets it, the other is told why not.
+3. Set the Night shelter to 0 and press **Update request**: it says 10 are already on the way. Press **Redirect to …**; the page offers a ready WhatsApp message for the driver.
+
+## What the brief asks for, and where it is
+
+The brief asks for three things and names one hard part. Where each lives:
+
+| The brief says | In Relief Ledger |
+|---|---|
+| Show what each collection point has | Network map and stock per point, live (2 s refresh) |
+| Show what nearby shelters asked for | "What shelters need" with delivered / on the way / asked for bars |
+| Show which pickups volunteers claimed | "Who is carrying what", with Delivered and Cancel |
+| **Hard part:** two volunteers claim the same bundle | 500 volunteers each claim 1 blanket for a shelter that asked for 50: 50 granted, 450 refused |
+| **Hard part:** a shelter's needs change mid-route | "Update request" reports units already on the way that are no longer wanted; one tap redirects a load, if another shelter can take all of it |
+| A drive that keeps moving | "Add to the drive": a donation arrives, another shelter asks (each sent twice still counts once) |
+| A volunteer already on the road | "Picked up": the 2-hour hold no longer applies to that load |
+| Two people, two phones | "Copy drive link" opens the same ledger on both |
+| Suggested stack: Amplify, Lambda, DynamoDB | Lambda + DynamoDB transactions deployed; Amplify not used |
 
 ## Six tests on the live AWS deployment
 We ran all six from one laptop. To repeat them, run `node scripts/prove.js <url>`. The raw output, with date and commit, is in [`docs/aws-mechanisms.txt`](docs/aws-mechanisms.txt). Heavier load from inside AWS is in [Evidence](docs/EVIDENCE.md).
@@ -22,35 +47,18 @@ We ran all six from one laptop. To repeat them, run `node scripts/prove.js <url>
 | Reset writes a new copy | reset pressed among 200 claims | books balance |
 | Consistent page reads | 1,000 mixed actions, 80 reads | 0 reads saw wrong books |
 
-## What the brief asks for, and where it is
-
-The brief asks for three things and names one hard part. Where each lives:
-
-| The brief says | In Relief Ledger |
-|---|---|
-| Show what each collection point has | Network map and stock per point, live (2 s refresh) |
-| Show what nearby shelters asked for | "What shelters need" with delivered / on the way / asked for bars |
-| Show which pickups volunteers claimed | "Who is carrying what", with Delivered and Cancel |
-| **Hard part:** two volunteers claim the same bundle | 500 volunteers for one pile (at most 200 requests in flight): exactly 50 granted, the number the shelter asked for (60 in the pile) |
-| **Hard part:** a shelter's needs change mid-route | "Update request" reports units already on the way that are no longer wanted; one tap redirects a load, if another shelter can take all of it |
-| A drive that keeps moving | "Add to the drive": a donation arrives, another shelter asks (each sent twice still counts once) |
-| A volunteer already on the road | "Picked up": the 2-hour hold no longer applies to that load |
-| Two people, two phones | "Copy drive link" opens the same ledger on both |
-| Suggested stack: Amplify, Lambda, DynamoDB | Lambda + DynamoDB transactions deployed; Amplify not used |
-
 ![Architecture](docs/architecture.svg)
 
-Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](EDGE_CASES.md). Customer narrative: [PRFAQ.md](PRFAQ.md). Deploy: [DEPLOY.md](DEPLOY.md).
+Scaling and roadmap: see [SCALING.md](docs/SCALING.md). Edge cases: [EDGE_CASES.md](docs/EDGE_CASES.md). Customer narrative: [PRFAQ.md](docs/PRFAQ.md). Deploy: [DEPLOY.md](docs/DEPLOY.md).
 
 **On a phone:** the first panel is the volunteer's job: tap **I'll take 10**, then **Picked up**, **Delivered** or **Cancel**. A claim that is only promised goes back to the shelf after 2 hours; a picked-up load never does. Add `?v=Asha` to the address to give a window its own volunteer name.
 
 **Reset is safe under load:** it writes a complete new copy of the data and moves one pointer to it, so a claim in flight can never mix with fresh stock (`test/reset-race.test.js`).
 
-## Judge this in 90 seconds
+## Run it locally
 1. `npm install`
 2. `node src/server.js`, then open http://localhost:3000. This runs the same rules on an in-memory store and needs nothing else. For real DynamoDB transactions, first run `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`, then start with `DDB_ENDPOINT=http://localhost:8000 node src/server.js`.
-3. Open a second window at http://localhost:3000/?v=Ravi (the first can be `/?v=Asha`). In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Tap **I'll take 10** for the Night shelter in both, the second within 2 seconds (before that page refreshes): one gets it, the other is told why not.
-4. Now set the Night shelter to 0 and press **Update request**: it says 10 are already on the way. Press **Redirect to …**; the page then offers a ready WhatsApp message to tell the driver. Then **Plan deliveries**. Last, press **Reset demo data** and then **Run test** (200 claims at once; this button is turned off on the public AWS link). Expect exactly 50 to win and 150 to be refused.
+3. Follow the three steps above on http://localhost:3000. Locally, **Run test** fires 200 claims at once: expect exactly 50 to win and 150 to be refused.
 On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 102 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
 
 ## How it works
@@ -77,7 +85,7 @@ On the in-memory store the page says so, and its "race" is not a true race becau
 - **Confirmation is not proof of identity.** The shelter can tap "received" on a delivered load, but without sign-in anyone with the link can tap it. The audit proves the arithmetic, not that goods arrived.
 - You cannot set up your own drive: every visitor gets a copy of the made-up one, for 24 hours (up to 500 new copies a day; after that visitors share one).
 - English only, and it needs a connection to claim. It says when its numbers are old.
-- Names are free text and visible to anyone with the link: see [PRIVACY.md](PRIVACY.md).
+- Names are free text and visible to anyone with the link: see [PRIVACY.md](docs/PRIVACY.md).
 - Place names are real; the stock, requests and priorities are invented, and no organisation named is involved.
 
 ## Tools used
