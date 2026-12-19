@@ -20,7 +20,7 @@ A tracker that reads a count, checks it, then writes it back lets every concurre
 Amazon's rule: good intentions do not count; mechanisms do. The mechanism here:
 1. Every claim, delivery, release, redirect and request change is **one transaction with conditions** (DynamoDB `TransactWriteItems`). The condition is the rule; there is no code path that skips it.
 2. An **audit** reconciles on hand + in transit + delivered = total donated on every page refresh, and every 5 minutes over every ledger.
-3. The audit and rules are **verified, not asserted**: exhaustive model check (77,826,240 transitions across 1,080,920 reachable states, 0 violations), 22 injected bugs all caught, 50,000 mixed concurrent operations with 0 audit failures.
+3. The audit and rules are **verified, not asserted**: exhaustive model check (98,096,256 transitions across 1,362,448 reachable states, 0 violations), 22 injected bugs all caught, 50,000 mixed concurrent operations with 0 audit failures.
 
 ## Customer FAQ
 **Does it replace WhatsApp?** No. It is the record the group chat points to.
