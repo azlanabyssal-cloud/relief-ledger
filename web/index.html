@@ -127,7 +127,9 @@ async function api(p, body) {
   for (let i = 0; ; i++) {
     try {
       const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-      if (retry && [429, 502, 503, 504].includes(r.status) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
+      // 429 = Lambda throttled it before any code ran, so every button may retry it. A 5xx may have run: retry only what is safe to repeat.
+      if ((r.status === 429 || (retry && [502, 503, 504].includes(r.status))) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
+      if (r.status === 429) return { ok: false, reason: 'the server is busy: try again in a moment' };
       return await r.json();
     } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'network error: try again' }; await sleep(Math.random() * 100 * 2 ** i); }
   }
