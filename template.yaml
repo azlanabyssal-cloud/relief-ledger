@@ -49,7 +49,6 @@ Resources:
       PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
       KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
-      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
 
   AppFunction:
     Type: AWS::Serverless::Function

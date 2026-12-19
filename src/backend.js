@@ -61,7 +61,7 @@ function ddbLedger(db, sid) {
     for (let i = 0; ; i++) { const g = await live(); const out = await op(at(g)); if (i >= 3 || (await live()) === g) return out; }
   };
   return {
-    claim: run(ddb.claim), pickup: run(ddb.pickup), receive: run(ddb.receive), addShelter: run(ddb.addShelter), deliver: run(ddb.deliver), release: run(ddb.release),
+    claim: run(ddb.claim), confirm: run(ddb.confirm), pickup: run(ddb.pickup), receive: run(ddb.receive), addShelter: run(ddb.addShelter), deliver: run(ddb.deliver), release: run(ddb.release),
     changeNeed: run(ddb.changeNeed), reassign: run(ddb.reassign), sweep: run(ddb.sweep),
     audit: read(ddb.audit), snapshot: read(async (d) => view(await ddb.snapshot(d))),
     state: read(async (d) => { const { items, audit } = await ddb.inspect(d); return { ...view(items), audit }; }),
@@ -89,7 +89,7 @@ function memLedger() {
   let s = new Store();
   const use = (op) => async (...a) => op(s, ...a);
   return {
-    claim: use(mem.claim), pickup: use(mem.pickup), receive: use(mem.receive), addShelter: use(mem.addShelter), deliver: use(mem.deliver), release: use(mem.release),
+    claim: use(mem.claim), confirm: use(mem.confirm), pickup: use(mem.pickup), receive: use(mem.receive), addShelter: use(mem.addShelter), deliver: use(mem.deliver), release: use(mem.release),
     changeNeed: use(mem.changeNeed), reassign: use(mem.reassign), sweep: use(mem.sweep), audit: use(mem.audit),
     snapshot: async () => view([...s.items].map(([pk, v]) => ({ pk, ...v }))),
     state: async () => ({ ...view([...s.items].map(([pk, v]) => ({ pk, ...v }))), audit: mem.audit(s) }),

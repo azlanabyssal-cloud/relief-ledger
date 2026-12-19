@@ -149,6 +149,16 @@ export async function pickup(db, claimId) {
   return r.ok || (await get(db, `claim#${claimId}`))?.state !== 'picked' ? r : { ok: true, duplicate: true };
 }
 
+export async function confirm(db, claimId) {
+  const c = await get(db, `claim#${claimId}`);
+  if (!c) return { ok: false, reason: 'unknown claim' };
+  if (c.confirmed) return { ok: true, duplicate: true };
+  if (c.state !== 'delivered') return { ok: false, reason: 'not marked delivered yet' };
+  // `delivered` is a final state, so nothing can change it under us; a repeat writes the same value.
+  await send(db, [{ Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET confirmed = :y', ConditionExpression: '#s = :d', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':y': true, ':d': 'delivered' } } }]);
+  return { ok: true };
+}
+
 export async function receive(db, giftId, point, type, qty) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
   if (!ITEM_TYPES.includes(type)) return { ok: false, reason: 'unknown item type' };

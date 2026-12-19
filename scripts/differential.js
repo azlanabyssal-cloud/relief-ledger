@@ -26,7 +26,8 @@ for (let s = 0; s < SEQ; s++) {
   const ids = ['c0', 'c1', 'c2', 'c3', 'c4'];
   for (let k = 0; k < OPS; k++) {
     const x = rnd(); let name, args;
-    if (x < 0.06) { name = 'pickup'; args = [pick(ids)]; }
+    if (x < 0.03) { name = 'confirm'; args = [pick(ids)]; }
+    else if (x < 0.06) { name = 'pickup'; args = [pick(ids)]; }
     else if (x < 0.09) { name = 'receive'; args = [pick(['g0', 'g1', 'g2', 'g3']), pick(['P', 'Q']), pick(['blanket', 'jacket', 'tent']), pick([0, 1, 3])]; }
     else if (x < 0.11) { name = 'addShelter'; args = [pick(['N0', 'N7', 'N8']), 'S', pick(['blanket', 'jacket', 'tent']), 3, 2, 'Q']; }
     else if (x < 0.40) { name = 'claim'; args = [pick(ids), 'v', pick(['L0', 'L1', 'L2', 'LX']), pick(['N0', 'N1', 'N2', 'NX']), pick([0, 1, 1, 2, 3, 7, 1.5]), 0, k % 3 === 0 ? 1 : 1e12]; }

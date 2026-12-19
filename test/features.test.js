@@ -9,7 +9,7 @@ const endpoint = 'http://localhost:8000';
 const up = await fetch(endpoint).then(() => true, () => false);
 const skip = !up && 'DynamoDB Local not running';
 
-const methods = ['claim', 'pickup', 'deliver', 'release', 'reassign', 'receive', 'addShelter', 'changeNeed', 'sweep', 'audit'];
+const methods = ['claim', 'confirm', 'pickup', 'deliver', 'release', 'reassign', 'receive', 'addShelter', 'changeNeed', 'sweep', 'audit'];
 const engines = {
   memory: async () => { const s = new Store(); mem.addLot(s, 'L1', 'GPREC', 'blanket', 60); mem.addNeed(s, 'N1', 'A', 'blanket', 50);
     return { ...Object.fromEntries(methods.map((m) => [m, async (...a) => mem[m](s, ...a)])), get: async (k) => s.get(k) }; },
@@ -81,6 +81,13 @@ test('150 collection points and 90 shelters still give one checked picture', { s
   await ddb.claim(db, 'c1', 'v', 'L149', 'N89', 2);
   const a = await ddb.audit(db);
   assert.deepEqual([a.ok, a.lotTotal, a.claimed], [true, 300, 2]);
+});
+
+test('the page and its script are both served', async () => {
+  const { handle } = await import('../src/app.js');
+  const page = await handle('GET', '/'), script = await handle('GET', '/app.js');
+  assert.match(page.body, /<script src="\/app\.js"><\/script>/);
+  assert.equal(script.code, 200); assert.match(script.type, /javascript/); new Function(script.body);
 });
 
 test('the API takes a donation and a new shelter, and refuses bad ones', async () => {
@@ -171,3 +178,18 @@ test('a value that only looks like a place is a bad request, never a server erro
   const s = JSON.parse((await handle('GET', '/api/state', {}, undefined, undefined, sid)).body);
   assert.ok(s.needs.find((n) => n.id === 'N-half').shelter.isWellFormed());
 });
+
+for (const [name, make] of Object.entries(engines)) {
+  test(`a shelter can confirm only what a volunteer says was delivered (${name})`, { skip: name === 'dynamodb' && skip }, async () => {
+    const e = await make();
+    await e.claim('c1', 'a', 'L1', 'N1', 10);
+    assert.equal((await e.confirm('c1')).ok, false);
+    await e.deliver('c1');
+    assert.equal((await e.confirm('c1')).ok, true);
+    assert.equal((await e.confirm('c1')).duplicate, true);
+    assert.equal((await e.get('claim#c1')).confirmed, true);
+    assert.equal((await e.release('c1')).ok, false);
+    assert.equal((await e.confirm('nope')).ok, false);
+    const a = await e.audit(); assert.deepEqual([a.ok, a.delivered], [true, 10]);
+  });
+}

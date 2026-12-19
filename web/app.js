@@ -1,0 +1,258 @@
+// The page. It holds no rules: every tap is a request, and the database decides.
+const $ = (s) => document.querySelector(s);
+// Retries with exponential backoff and jitter on throttling (429), server trouble (502/503/504) and network
+// errors. Only reads and claims are retried: a claim carries one client-made id for all its attempts, so the
+// ledger answers a repeat instead of taking stock twice.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Each browser gets its own copy of the demo data, so one visitor's reset or claims never touch another's.
+// A drive link (?drive=…) opens the same copy on another phone. Anyone holding the link can change that copy.
+const params = new URLSearchParams(location.search);
+const linked = /^[a-z0-9]{8,32}$/.test(params.get('drive') || '') ? params.get('drive') : null;
+const sandbox = linked || localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+if (!linked) localStorage.setItem('rl_sandbox', sandbox);
+// While a tap is being saved, the background refresh leaves the buttons alone, so none can be pressed twice.
+async function api(p, body) {
+  if (!body) return send(p);
+  writing++; writes++;
+  try { return await send(p, body); } finally { writing--; painted.clear(); }
+}
+async function send(p, body) {
+  if (p === 'claim' && body && !body.id) body = { ...body, id: 'w' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) };
+  if ((p === 'receive' || p === 'shelter') && body && !body.id) body = { ...body, id: (p === 'receive' ? 'g' : 'N-') + crypto.randomUUID().replace(/-/g, '').slice(0, p === 'receive' ? 24 : 8) };
+  const retry = !body || p === 'claim' || p === 'receive' || p === 'shelter' || p === 'pickup';
+  for (let i = 0; ; i++) {
+    try {
+      const t0 = performance.now();
+      const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      // 429 = Lambda throttled it before any code ran, so every button may retry it. A 5xx may have run: retry only what is safe to repeat.
+      if ((r.status === 429 || (retry && [502, 503, 504].includes(r.status))) && i < 5) { await sleep(Math.random() * 100 * 2 ** i); continue; }
+      if (r.status === 429) return { ok: false, reason: 'the server is busy: try again in a moment' };
+      const out = await r.json();
+      if (body && r.ok) showProof(p, out, Math.round(performance.now() - t0), r.headers.get('x-request-id'));
+      return out;
+    } catch (e) { if (!retry || i >= 5) return { ok: false, reason: 'no connection. Check the list before you tap again' }; await sleep(Math.random() * 100 * 2 ** i); }
+  }
+}
+// What the database did for the tap just made. The time is measured here; the id finds the same request in CloudWatch.
+const DID = {
+  claim: 'stock, the shelter\u2019s need and the claim id checked in one transaction', pickup: 'load marked in hand: the timer can no longer take it back',
+  deliver: 'claim and shelter counts moved in one transaction', release: 'items back on the shelf in one transaction',
+  reassign: 'old shelter freed and new one charged in one transaction', need: 'request changed only if nobody changed it first',
+  receive: 'stock added and donation id recorded in one transaction', shelter: 'request added and the shelter limit checked in one transaction',
+  confirm: 'recorded only because the load was already marked delivered',
+};
+let proofTimer;
+function showProof(path, out, ms, id) {
+  if (!DID[path]) return;
+  const what = out.duplicate ? 'seen before: nothing was counted twice' : out.ok ? DID[path] : `refused (${out.reason || out.error}): nothing was written`;
+  const by = S?.engine === 'DynamoDB' ? 'DynamoDB' : 'Test mode, no database';
+  $('#proof').innerHTML = `<b>${by}</b> · ${esc(what)} · ${ms} ms${id ? ` · request <code>${esc(id.slice(0, 8))}</code>` : ''}`;
+  $('#proof').hidden = false; clearTimeout(proofTimer); proofTimer = setTimeout(() => { $('#proof').hidden = true; }, 9000);
+}
+const driveLink = () => `${location.origin}${location.pathname}?drive=${sandbox}`;
+// Directions to the (made-up) spot, in the phone's own maps app.
+const way = (at) => (at ? `<a class="way" href="https://www.google.com/maps/dir/?api=1&destination=${at.lat},${at.lon}" target="_blank" rel="noopener">Directions</a>` : '');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let armed = {}, readAt = '', S = null, lastPlan = null, busy = null, writing = 0, writes = 0;
+// ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
+// Every browser is its own volunteer, so two phones on one drive never mistake each other's loads for their own.
+const spare = localStorage.getItem('rl_spare') || 'Volunteer-' + crypto.randomUUID().slice(0, 4);
+localStorage.setItem('rl_spare', spare);
+let me = (params.get('v') || localStorage.getItem('rl_name') || spare).slice(0, 40);
+// Names this browser has used before. A window opened with ?v= is only ever that one person.
+const usedNames = () => JSON.parse(localStorage.getItem('rl_names') || '[]');
+const isMine = (c) => c.volunteer === me || (!params.has('v') && usedNames().includes(c.volunteer));
+const isOpen = (c) => c.state === 'claimed' || c.state === 'picked';
+const STATE = { claimed: 'on the way', picked: 'picked up', delivered: 'marked delivered', released: 'cancelled' };
+const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
+const lotName = (id) => S.lots.find((l) => l.id === id)?.point || id;
+const needName = (id) => S.needs.find((n) => n.id === id)?.shelter || id;
+
+// Write only when something changed: redrawing every 2 s made the page flicker and replaced buttons under the finger.
+const painted = new Map();
+const paint = (sel, html) => { if (painted.get(sel) !== html) { painted.set(sel, html); $(sel).innerHTML = html; } };
+
+function drawMap() {
+  const pts = [...Object.values(S.where.lots), ...Object.values(S.where.needs)];
+  const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
+  const [a0, a1, o0, o1] = [Math.min(...la), Math.max(...la), Math.min(...lo), Math.max(...lo)];
+  const X = (p) => 50 + ((p.lon - o0) / (o1 - o0 || 1)) * 540, Y = (p) => 350 - ((p.lat - a0) / (a1 - a0 || 1)) * 300;
+  let g = '';
+  // A name near an edge grows inwards, so it is never cut off (the labels are large on phones).
+  const at = (x) => (x < 130 ? `x="${x - 20}" text-anchor="start"` : x > 510 ? `x="${x + 20}" text-anchor="end"` : `x="${x}" text-anchor="middle"`);
+  // Shelters and collection points that share a spot are drawn side by side, so every number shows.
+  const slots = new Map(), at_ = new Map(), crowd = {};
+  for (const [kind, id, p] of [...S.needs.map((n) => ['n', n.id, S.where.needs[n.id]]), ...S.lots.map((l) => ['l', l.id, S.where.lots[l.id]])]) {
+    const k = `${p.lat},${p.lon}`, i = slots.get(k) || 0; slots.set(k, i + 1);
+    const inward = X(p) < 320 ? 1 : -1;
+    crowd[kind + k] = (crowd[kind + k] || 0) + 1;
+    at_.set(kind + id, { x: X(p) + inward * 44 * (i % 5), y: Y(p) + 34 * Math.floor(i / 5), key: kind + k, first: crowd[kind + k] === 1 });
+  }
+  // A name normally sits under its square; if another site is just there, it goes beside the square instead.
+  const under = (p) => [...at_.values()].some((q) => q !== p && Math.abs(q.x - p.x) < 60 && q.y > p.y && q.y - p.y < 50);
+  for (const c of S.claims.filter(isOpen)) { const A = at_.get('l' + c.lotId), B = at_.get('n' + c.needId); if (A && B) g += `<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
+  for (const l of S.lots) { const p = at_.get('l' + l.id); const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${p.x - r / 2}" y="${p.y - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/>${p.first ? `<text ${under(p) ? `x="${p.x + r / 2 + 6}" y="${p.y + 4}" text-anchor="start"` : `${at(p.x)} y="${p.y + r / 2 + 14}"`} fill="#16191f" font-size="12">${esc(l.point)}</text>` : ''}<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
+  for (const n of S.needs) { const p = at_.get('n' + n.id); const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${p.x}" cy="${p.y}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${p.x}" cy="${p.y}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text>${p.first ? `<text ${at(p.x)} y="${p.y - 26}" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0].slice(0, 18))}${crowd[p.key] > 1 ? ` +${crowd[p.key] - 1}` : ''}</text>` : ''}`; }
+  paint('#map', g);
+}
+
+function drawLog() {
+  const rows = [];
+  for (const c of S.claims) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button></span>` : ''}</div>`);
+  paint('#log', rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">Nothing is on the way yet.</div>');
+}
+
+// The volunteer's whole job on one phone screen: what I am carrying, then what still needs carrying.
+function drawVolunteer() {
+  const mine = S.claims.filter((c) => isOpen(c) && isMine(c));
+  const told = JSON.parse(localStorage.getItem('rl_told') || '{}');   // where each load was headed when its driver last saw it
+  for (const c of mine) told[c.id] ||= c.needId;
+  localStorage.setItem('rl_told', JSON.stringify(told));
+  const runs = mine.map((c) => {
+    const moved = told[c.id] !== c.needId ? `<div class="alert moved" role="alert">Changed: take these ${c.qty} to ${esc(needName(c.needId))}, not to ${esc(needName(told[c.id]))}. <button data-ack="${c.id}|${c.needId}">OK</button></div>` : '';
+    const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}s from ${lotName(c.lotId)} to ${needName(c.needId)}`;
+    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive: ${driveLink()}`)}" target="_blank" rel="noopener">Tell on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
+  }).join('');
+  const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
+    const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
+    if (!lot || n.remaining <= 0) return '';
+    const q = Math.min(10, n.remaining, lot.available);
+    return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="mute">Pick up at ${esc(lot.point)}</span> ${way(S.where.lots[lot.id])}</span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
+  }).join('') || '<div class="mute">Everything requested is claimed or delivered.</div>';
+  paint('#myRuns', runs); paint('#jobs', jobs);
+}
+
+// A refresh asked for while one is running waits, then reads again, so the screen never shows the older answer.
+function refresh() {
+  if (!busy) return (busy = load().finally(() => { busy = null; }));
+  return busy.then(refresh);
+}
+async function load() {
+    const seen = writes;
+    const next = await api('state');
+    if (!next.audit) {   // keep the last good screen, and say that it is old
+      $('#dot').className = 'dot old';
+      paint('#auditState', `<b>No connection.</b> ${readAt ? 'These counts are from ' + readAt : 'Trying again…'}`);
+      return;
+    }
+    S = next; readAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const la = S.lastAudit; $('#proofLine').hidden = false;
+    const whose = `<span>${S.sandboxed ? 'You are in your own private copy of the demo data' : 'Shared demo: other visitors can change these numbers'}</span>`;
+    if (!la) paint('#proofLine', whose);
+    if (la) { const m = Math.max(0, Math.round((Date.now() - la.at) / 60000));
+      paint('#proofLine', whose + ` <b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>`); }
+    $('#stressPanel').hidden = !!S.publicDemo;
+    const a = S.audit;
+    $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on DynamoDB' : 'Test mode: no database';
+    $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
+    $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
+    paint('#auditState', a.ok ? (a.verified === false ? '<b>Counting while loads are moving…</b>' : '<b class="good">Every item is accounted for</b>') : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
+    paint('#auditNums', `<b>${a.available}</b> in stock + <b>${a.claimed}</b> on the way + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`);
+    paint('#needs', S.needs.map((n) => {
+      const p = (x) => (n.asked ? (100 * x) / n.asked : 0);
+      const coming = S.claims.filter((c) => isOpen(c) && c.needId === n.id).map((c) => `${esc(c.volunteer)} with ${c.qty}${c.state === 'picked' ? ' (picked up)' : ''}`).join(', ');
+      return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num">${n.remaining > 0 ? `<b>needs ${n.remaining} more</b>` : '<b class="good">covered</b>'}</div></div><div class="mute num" style="font-size:13px">${n.delivered} delivered · ${n.claimed} on the way · asked for ${n.asked}${coming ? '<br>Coming: ' + coming : ''}</div>${S.claims.filter((c) => c.state === 'delivered' && !c.confirmed && c.needId === n.id).map((c) => `<div class="mv"><span>${esc(c.volunteer)} says ${c.qty} arrived</span><button data-c="${c.id}">Shelter: received</button></div>`).join('')}<div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`;
+    }).join(''));
+    const sel = $('#needPick'), picked = sel.value; if (sel.options.length !== S.needs.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+    if (picked && S.needs.some((n) => n.id === picked)) sel.value = picked;
+    for (const box of [$('#giftPoint'), $('#shPlace')]) if (!box.options.length) box.innerHTML = S.places.map((p) => `<option>${esc(p)}</option>`).join('');
+    drawMap(); if (!writing && seen === writes) { drawLog(); drawVolunteer(); }   // a reply that crossed a tap is old news
+}
+
+$('#plan').onclick = async () => {
+  await refresh();
+  const r = await api('plan'); lastPlan = r.plan;
+  if (!r.plan) { $('#moves').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
+  $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km < 0.05 ? 'same place' : m.km.toFixed(1) + ' km'}</span></div><button data-m="${i}">I'll take this</button></div>`).join('') : '<div class="mute">Every need is covered, or nothing in stock matches.</div>';
+  const short = S.needs.reduce((a, n) => a + n.remaining, 0) - r.plan.moves.reduce((a, m) => a + m.qty, 0);
+  const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)) : 0;
+  $('#planNote').innerHTML = `${r.plan.moves.length} runs, <b class="num">${Math.round(r.plan.unitKm)}</b> item-km in a straight line.${saved >= 0.05 ? ` ${saved.toFixed(1)}% less than sending each shelter to its nearest point.` : ''}${short > 0 ? ` <b>${short} items short:</b> no stock left for them.` : ''}`;
+};
+const why = (r) => esc(r.reason || r.error || 'could not save: try again');
+const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${why(r)}</div>`; };
+document.addEventListener('click', async (e) => {
+  const t = e.target;
+  const d = t.dataset;
+  const label = d.r ? 'Cancel' : t.textContent;
+  if (t.tagName === 'BUTTON' && d.r && !(armed.id === d.r && Date.now() < armed.until)) {
+    armed = { id: d.r, until: Date.now() + 4000 }; painted.clear(); drawLog(); drawVolunteer();
+    setTimeout(() => { painted.clear(); drawLog(); drawVolunteer(); }, 4100); return;
+  }
+  if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take || d.p || d.c)) { t.disabled = true; t.textContent = 'Saving…'; }
+  if (t.dataset.take) {
+    const [lot, need, qty] = t.dataset.take.split('|'); 
+    const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">It is yours. Tap Delivered after you hand it over.<div class="actions"><button data-cut="${need}">Demo: now the shelter needs none</button></div></div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
+    await refresh();
+    if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
+  }
+  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) say(r); await refresh(); }
+  if (d.cut) { $('#needPick').value = d.cut; $('#needQty').value = 0; await $('#changeNeed').onclick(); $('#needMsg').scrollIntoView({ block: 'center' }); }
+  if (d.ack) { const [claim, need] = d.ack.split('|'); const told = JSON.parse(localStorage.getItem('rl_told') || '{}'); told[claim] = need; localStorage.setItem('rl_told', JSON.stringify(told)); painted.delete('#myRuns'); drawVolunteer(); }
+  if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (d.c) { const r = await api('confirm', { claim: d.c }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (d.d) { const r = await api('deliver', { claim: d.d }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (d.r) { armed = {}; const r = await api('release', { claim: d.r }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`; await refresh(); }
+});
+$('#changeNeed').onclick = async () => {
+  const id = $('#needPick').value, typed = $('#needQty').value;
+  if (!/^\d+$/.test(typed)) { $('#needMsg').innerHTML = '<div class="alert">Enter a whole number, 0 or more.</div>'; return; }
+  const r = await api('need', { need: id, asked: +typed });
+  if (r.ok) { $('#moves').innerHTML = ''; $('#planNote').textContent = ''; lastPlan = null; }
+  await refresh();
+  if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
+  if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Updated to ${r.applied}.</div>`; return; }
+  const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
+  if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">${r.surplus} were already delivered. Request set to ${r.applied}.</div>`; return; }
+  // The brief's hard case: units are already on the road to a shelter that now wants fewer.
+  const stranded = S.claims.filter((c) => isOpen(c) && c.needId === id);
+  const here = S.needs.find((n) => n.id === id);
+  const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
+  $('#needMsg').innerHTML = `<div class="alert"><b>${onWay} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
+};
+// Adding to the drive: one press, one record, however slow the network is.
+async function add(button, path, body, done) {
+  button.disabled = true;
+  const r = await api(path, body);
+  $('#addMsg').innerHTML = r.ok ? `<div class="alert good">${done}</div>` : `<div class="alert">${why(r)}</div>`;
+  await refresh(); button.disabled = false;
+}
+$('#addGift').onclick = () => {
+  const qty = $('#giftQty').value, point = $('#giftPoint').value, type = $('#giftType').value;
+  if (!/^[1-9]\d{0,2}$|^1000$/.test(qty)) { $('#addMsg').innerHTML = '<div class="alert">Enter 1 to 1000 items.</div>'; return; }
+  add($('#addGift'), 'receive', { point, type, qty: +qty }, `${qty} ${type}s added at ${esc(point)}.`);
+};
+$('#addShelter').onclick = () => {
+  const shelter = $('#shName').value.trim(), asked = $('#shQty').value;
+  if (!shelter || !/^[1-9]\d{0,2}$|^1000$/.test(asked)) { $('#addMsg').innerHTML = '<div class="alert">Give the shelter a name and ask for 1 to 1000 items.</div>'; return; }
+  add($('#addShelter'), 'shelter', { shelter, place: $('#shPlace').value, type: $('#shType').value, asked: +asked, priority: +$('#shPri').value }, `${esc(shelter)} added.`);
+};
+$('#share').onclick = async () => {
+  const link = driveLink();
+  try { await navigator.clipboard.writeText(link); $('#shareMsg').textContent = 'Copied. Anyone with this link can see and change this drive. This demo copy lasts 24 hours.'; }
+  catch { $('#shareMsg').textContent = link; }
+};
+$('#stress').onclick = async () => {
+  const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Running…';
+  const r = await api('stress', { volunteers: +$('#vols').value, lot: 'L1', need: 'N1' });
+  if (!r.audit) { $('#stressOut').textContent = r.error || 'The test could not run.'; b.disabled = false; return; }
+  const real = r.engine === 'DynamoDB';
+  $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} concurrent claims in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory engine, which runs calls sequentially, so this is not a true concurrency test'}. ${r.audit.ok ? 'Reconciliation passed.' : 'RECONCILIATION FAILED'}</div>`;
+  b.disabled = false; await refresh();
+};
+$('#myName').value = me;
+$('#myName').onchange = () => {
+  const typed = $('#myName').value.trim().slice(0, 40);
+  localStorage.setItem('rl_names', JSON.stringify([...new Set([...usedNames(), me])].slice(-5)));
+  if (params.has('v')) { params.delete('v'); history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '')); }
+  if (typed) localStorage.setItem('rl_name', typed); else localStorage.removeItem('rl_name');
+  me = typed || spare; $('#myName').value = me; painted.clear(); refresh();
+};
+$('#reset').onclick = async () => { const rb = $('#reset');
+  if (!rb.dataset.sure) {   // the first tap asks, the second does it
+    rb.dataset.sure = '1'; rb.textContent = 'Tap again to reset';
+    setTimeout(() => { if (rb.dataset.sure) { delete rb.dataset.sure; rb.textContent = 'Reset demo data'; } }, 4000); return;
+  }
+  delete rb.dataset.sure; rb.disabled = true; rb.textContent = 'Resetting…'; await api('seed', {}); painted.clear(); $('#needPick').innerHTML = ''; $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
+refresh(); setInterval(() => { if (!document.hidden && !busy) refresh(); }, 2000);   // a hidden tab costs nothing

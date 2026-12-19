@@ -23,7 +23,7 @@ Every label and number was checked against the app's code. Check them once more 
 | 2:07 | `test/unique-ids.test.js`, top comment | Testing broke my app too. On AWS, two copies of my function could make the same claim ID. |
 | 2:16 | Same file, highlight "so they are random" | One person could hear yes and get nothing. Random IDs fixed it. |
 | 2:24 | `test/reset-race.test.js`, the comment and test name | Reset during claims also broke the count. Now Reset switches to a fresh copy in one write. |
-| 2:33 | App, "Next, in order" list, then the footer "Demo data is synthetic..." End at 2:46 | No real shelter has used this, and there is no sign-in yet. Next is one real drive. The goal: on a cold night, nobody drives for nothing. |
+| 2:33 | App: tap "How we tested the counting" open, show "Next, in order", then the footer "Demo data is synthetic..." End at 2:46 | No real shelter has used this, and there is no sign-in yet. Next is one real drive. The goal: on a cold night, nobody drives for nothing. |
 
 ## Before recording
 **Must be true**
@@ -41,7 +41,7 @@ Every label and number was checked against the app's code. Check them once more 
 - [ ] Record the app first, then the AWS console. Do not press Reset in between: it removes that take's items.
 - [ ] Hide the account ID (also inside the function ARN), email, bookmarks and notifications.
 - [ ] Record the voice after the screen, add subtitles, cut loading waits, keep it under 3:00. Upload to YouTube and open the link signed out.
-- [ ] Claim no driving saving: the grey line under the plan reads 0.0% on this demo data.
+- [ ] Claim no driving saving: on this demo data the plan is no shorter, so the grey line shows only runs and item-km.
 
 ## Do not say
 - "Fully secure", "never fails", "zero bugs", "first", or that anyone real has used it.

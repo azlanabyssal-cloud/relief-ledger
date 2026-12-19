@@ -1,0 +1,32 @@
+# In-region load, 19 December 2026, commit a429b15, ap-southeast-2, app reserved concurrency raised to 500 for the run
+# scripts/loadgen.yaml + scripts/cloudload.js <url> <generator> workers count parallel mode
+== 10 100 50 race
+race: 1,000 requests from 10 generators x 50 in flight, 4.8 s
+yes 50, no 950, failed 0, 5xx 0, throttled and retried 14
+latency inside the region: p50 876 ms, p95 1303 ms, p99 1917 ms, max 2101 ms
+books: ok; 100 + 50 + 0 = 150 (started at 150)
+PASS
+== 20 100 100 race
+race: 2,000 requests from 20 generators x 100 in flight, 8.4 s
+yes 50, no 1950, failed 0, 5xx 0, throttled and retried 5419
+latency inside the region: p50 1787 ms, p95 4701 ms, p99 5933 ms, max 6594 ms
+books: ok; 100 + 50 + 0 = 150 (started at 150)
+PASS
+== 20 250 100 race
+race: 5,000 requests from 20 generators x 100 in flight, 11.9 s
+yes 50, no 4950, failed 0, 5xx 0, throttled and retried 15836
+latency inside the region: p50 1820 ms, p95 6612 ms, p99 7723 ms, max 9528 ms
+books: ok; 100 + 50 + 0 = 150 (started at 150)
+PASS
+== 10 200 20 mixed
+mixed: 2,000 requests from 10 generators x 20 in flight, 9.1 s
+yes 435, no 1565, failed 0, 5xx 0, throttled and retried 0
+latency inside the region: p50 43 ms, p95 2736 ms, p99 5145 ms, max 6425 ms
+books: ok; 208 + 16 + 71 = 295 (started at 150)
+PASS
+== 20 250 50 mixed
+mixed: 5,000 requests from 20 generators x 50 in flight, 14.4 s
+yes 762, no 4238, failed 0, 5xx 0, throttled and retried 9882
+latency inside the region: p50 701 ms, p95 7050 ms, p99 9260 ms, max 12154 ms
+books: ok; 494 + 27 + 62 = 583 (started at 150)
+PASS

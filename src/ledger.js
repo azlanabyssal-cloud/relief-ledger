@@ -52,6 +52,15 @@ export function pickup(store, claimId) {
   return r.ok ? { ok: true } : { ok: false, reason: 'not in claimed state' };
 }
 
+// The shelter says the items reached it. It moves no stock: it records that a second party agrees with "delivered".
+export function confirm(store, claimId) {
+  const c = store.get(claimKey(claimId));
+  if (!c) return { ok: false, reason: 'unknown claim' };
+  if (c.confirmed) return { ok: true, duplicate: true };
+  const r = store.transact([{ key: claimKey(claimId), check: (x) => x && x.state === 'delivered', apply: (x) => ({ ...x, confirmed: true }) }]);
+  return r.ok ? { ok: true } : { ok: false, reason: 'not marked delivered yet' };
+}
+
 // A donation arrives at a collection point. The gift id makes a repeat (double tap, lost reply) count once.
 export function receive(store, giftId, point, type, qty) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };

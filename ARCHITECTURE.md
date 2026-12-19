@@ -7,7 +7,7 @@ Browser page → Lambda Function URL → `src/app.js` → ledger (`src/ledger-dd
 A claim is ONE `TransactWriteItems` call with three conditions: the collection point still has the units, the shelter still wants them, and the claim id is new. If any fails, nothing is written. A claim that already cannot succeed is refused from a consistent read, without a transaction.
 
 ## Data
-One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one visitor's private copy. `sk` is the item: `lot#…`, `need#…`, `claim#…`, `gift#…` (one per donation, so a repeat counts once). Each shelter keeps `asked`, `claimed`, `delivered` and `remaining`. Reset writes a complete new generation and moves one pointer to it, so a claim in flight cannot mix with fresh stock. Visitor copies expire by DynamoDB TTL.
+One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one visitor's private copy. `sk` is the item: `lot#…`, `need#…`, `claim#…`. Donation receipts (`gift#…`, so a repeat counts once) sit in a separate `<space>#gifts` partition that page reads never load, and they expire. Each shelter keeps `asked`, `claimed`, `delivered` and `remaining`. Reset writes a complete new generation and moves one pointer to it, so a claim in flight cannot mix with fresh stock. Visitor copies expire by DynamoDB TTL.
 
 ## Around it
 - A claim is `claimed` (promised, expires in 2 hours), `picked` (in hand, never expires), `delivered` or `released`.
@@ -18,4 +18,4 @@ One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one vi
 - No API Gateway: fewer moving parts, at the price of no usage plans.
 
 ## Not built
-Sign-in for the public demo, a consumer for the DynamoDB stream, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, shelter confirmation of delivery, road routing, and any AI step.
+Sign-in for the public demo, DynamoDB Streams and anything that would consume them, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, shelter confirmation of delivery, road routing, and any AI step.

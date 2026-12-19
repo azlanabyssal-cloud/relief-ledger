@@ -15,7 +15,8 @@ export const be = new Proxy({}, { get: (_, k) => (current.getStore() || root)[k]
 const seeded = new Set();
 const MAX_SANDBOXES = Number(process.env.MAX_SANDBOXES_PER_DAY) || 500;
 console.log(`Relief Ledger backend: ${be.name}`);
-const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+const asset = (name) => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
+const page = asset('index.html'), script = asset('app.js');
 
 // Demo data (synthetic). Priority and location are fixed facts about each shelter, so they live here,
 // not in the database: a server restart against existing data must still know them.
@@ -69,7 +70,7 @@ const needsClaim = (b) => !isId(b.claim) && 'claim id required';
 const REFUSE = {
   '/api/claim': (b) => !(optionalId(b.id) && isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))
     && 'claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters',
-  '/api/pickup': needsClaim, '/api/deliver': needsClaim, '/api/release': needsClaim,
+  '/api/pickup': needsClaim, '/api/confirm': needsClaim, '/api/deliver': needsClaim, '/api/release': needsClaim,
   '/api/reassign': (b) => !(isId(b.claim) && isId(b.need) && optionalId(b.from)) && 'claim and need ids required',
   '/api/need': (b) => !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000) && 'need id and asked (whole number >= 0) required',
   '/api/receive': (b) => !(optionalId(b.id) && isPlace(b.point) && ITEM_TYPES.includes(b.type) && upTo(b.qty, 1000))
@@ -79,7 +80,7 @@ const REFUSE = {
 };
 
 const DRIVE = process.env.DRIVE_ID || 'kurnool-2026';
-const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress', '/api/receive', '/api/shelter']);
+const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress', '/api/receive', '/api/shelter', '/api/confirm']);
 
 // Permission rules (only when AUTH_SECRET is set). Reading the page, the state and the plan is public.
 // Writing needs a valid token for THIS drive. Volunteers claim in their own name (the name comes from the token,
@@ -110,6 +111,7 @@ async function route(method, pathname, b = {}, authHeader) {
     if (open_ && pathname === '/api/sweep') b = {};   // sweep uses the server's time only
     if (az.who && pathname === '/api/claim') b = { ...b, volunteer: az.who.sub };   // identity comes from the token
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
+    if (method === 'GET' && pathname === '/app.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: script };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });
@@ -119,6 +121,7 @@ async function route(method, pathname, b = {}, authHeader) {
     if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, (b.volunteer || 'volunteer').toWellFormed(), b.lot, b.need, b.qty));
     if (pathname === '/api/receive') return json(200, await be.receive(b.id || `g-${randomUUID()}`, b.point, b.type, b.qty));
     if (pathname === '/api/shelter') return json(200, await be.addShelter(b.id || `N-${randomUUID().slice(0, 8)}`, b.shelter.trim().toWellFormed(), b.type, b.asked, b.priority, b.place));
+    if (pathname === '/api/confirm') return json(200, await be.confirm(b.claim));
     if (pathname === '/api/pickup') return json(200, await be.pickup(b.claim));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
@@ -135,7 +138,7 @@ async function route(method, pathname, b = {}, authHeader) {
     return json(404, { error: 'not found' });
   } catch (e) { return json(500, { error: String(e.message || e) }); }
 }
-const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
+const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'confirm', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
 
 // Observability: every request gets an id (the caller's x-request-id, else a new one), is timed, and writes ONE
