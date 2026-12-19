@@ -35,7 +35,7 @@ const M = [
   ['no limit on shelter requests', ">= MAX_SHELTERS) return", ">= 1e9) return", 'ledger.js'],
   ['a shelter can confirm what was never delivered', "x && x.state === 'delivered', apply: (x) => ({ ...x, confirmed: true })", "!!x, apply: (x) => ({ ...x, confirmed: true })", 'ledger.js'],
   // The engine AWS runs.
-  ['AWS: confirms what was never delivered', "if (c.state !== 'delivered') return { ok: false, reason: 'not marked delivered yet' };", "", 'ledger-ddb.js'],
+  ['AWS: confirms what was never delivered', "'#s = :d AND attribute_not_exists(confirmed)'", "'attribute_not_exists(confirmed) OR #s = :d'", 'ledger-ddb.js'],
   ['AWS: claim ignores lot stock', "ConditionExpression: 'available >= :q'", "ConditionExpression: 'attribute_exists(pk)'", 'ledger-ddb.js'],
   ['AWS: claim ignores shelter need', "UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': qty", "UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q OR remaining < :q', ExpressionAttributeValues: { ':q': qty", 'ledger-ddb.js'],
   ['AWS: a claim id can be used twice', "expiresAt: now + ttlMs }, ConditionExpression: 'attribute_not_exists(pk)'", "expiresAt: now + ttlMs }", 'ledger-ddb.js'],
