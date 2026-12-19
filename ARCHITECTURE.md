@@ -41,7 +41,7 @@ The list above is the full plan (11 services). Deployed today: Lambda with a Fun
 The same ledger fits any drive where donations meet requests: winter blankets now, school kits, flood relief, Ramzan food kits. A campus NSS unit could reuse it every year. No claim of real users until someone uses it; the writeup will say "tested on synthetic drives".
 
 ## 7. Risks and open items
-1. AWS load was measured once, before per-visitor partitions were added; the current code has only been checked under light load. 2. The idea is one of six briefs on the contest page, so depth and honesty must carry it. 3. Planner is v1: straight-line distance, no vehicle routing, only supply-to-need flow. 4. No real users yet: validated on synthetic drives only.
+1. AWS load has been measured from one laptop only, not as distributed load; cost per claim is unmeasured. 2. The idea is one of six briefs on the contest page, so depth and honesty must carry it. 3. Planner is v1: straight-line distance, no vehicle routing, only supply-to-need flow. 4. No real users yet: validated on synthetic drives only.
 
 ## 8. Validation still needed
 Talk to one NSS or relief coordinator about what goes wrong when two volunteers take the same stock, and record the answer with permission. Run the load test on the deployed URL.
