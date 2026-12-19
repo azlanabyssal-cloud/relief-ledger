@@ -16,7 +16,7 @@ Built for Winter Hacks 2026 (the "Blanket Run" brief).
 
 ## Try it in 90 seconds (nothing to install)
 1. Open [the live demo](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha) and, in a second window of the same browser, [the same page as Ravi](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Ravi).
-2. In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Tap **I'll take 10** for the Night shelter in both, the second within 2 seconds: one gets it, the other is told why not.
+2. In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Press **Plan deliveries** in both windows. Tap **I'll take this** on the Night shelter load in one, then in the other whenever you like: the second is told "Not taken".
 3. Set the Night shelter to 0 and press **Update request**: it says 10 are already on the way. Press **Redirect to …**; the page offers a ready WhatsApp message for the driver.
 
 ## What the brief asks for, and where it is

@@ -9,13 +9,6 @@
 
 It validates the template, builds, deploys (Lambda, Function URL, DynamoDB table, audit job, four CloudWatch alarms, SNS topic), prints the live URL, smoke-tests it, and runs `scripts/loadtest.js` against the real deployment, saving the table to a new dated file in `docs/`.
 
-## What to record for the video (needs the AWS console open)
-- CloudFormation: the `relief-ledger` stack, all resources green.
-- Lambda: the function, its Function URL, reserved concurrency 50.
-- DynamoDB: the table with items after the load test.
-- CloudWatch: the `AuditFailures` metric at 0 and all four alarms in OK state.
-- `scripts/loadtest.js` output against the Function URL (the page's concurrency test is turned off on the public link).
-
 ## After judging
 `sam delete --stack-name relief-ledger --region ap-southeast-2 --no-prompts` removes everything except the DynamoDB table (retained on purpose); delete that in the console if the data is no longer needed.
 
