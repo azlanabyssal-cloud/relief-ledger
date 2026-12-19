@@ -98,8 +98,9 @@ function drawMap() {
 
 function drawLog() {
   const rows = [];
-  for (const c of S.claims) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button></span>` : ''}</div>`);
-  paint('#log', rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">Nothing is on the way yet.</div>');
+  const newestFirst = [...S.claims].sort((a, b) => isOpen(b) - isOpen(a) || b.expiresAt - a.expiresAt);
+  for (const c of newestFirst.slice(0, 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : 'Cancel'}</button></span>` : ''}</div>`);
+  paint('#log', rows.length ? rows.join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
 // The volunteer's whole job on one phone screen: what I am carrying, then what still needs carrying.
@@ -115,7 +116,8 @@ function drawVolunteer() {
   }).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
-    if (!lot || n.remaining <= 0) return '';
+    if (n.remaining <= 0) return '';
+    if (!lot) return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="badc">None left in stock. Add a donation below.</span></span></div>`;
     const q = Math.min(10, n.remaining, lot.available);
     return `<div class="mv"><span><b>${esc(n.shelter)}</b> needs ${n.remaining} ${esc(n.type)}s<br><span class="mute">Pick up at ${esc(lot.point)}</span> ${way(S.where.lots[lot.id])}</span><span class="vbtns"><button class="go" data-take="${lot.id}|${n.id}|${q}">I'll take ${q}</button></span></div>`;
   }).join('') || '<div class="mute">Everything requested is claimed or delivered.</div>';
@@ -153,7 +155,7 @@ async function load() {
       const coming = S.claims.filter((c) => isOpen(c) && c.needId === n.id).map((c) => `${esc(c.volunteer)} with ${c.qty}${c.state === 'picked' ? ' (picked up)' : ''}`).join(', ');
       return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num">${n.remaining > 0 ? `<b>needs ${n.remaining} more</b>` : '<b class="good">covered</b>'}</div></div><div class="mute num" style="font-size:13px">${n.delivered} delivered · ${n.claimed} on the way · asked for ${n.asked}${coming ? '<br>Coming: ' + coming : ''}</div>${S.claims.filter((c) => c.state === 'delivered' && !c.confirmed && c.needId === n.id).map((c) => `<div class="mv"><span>${esc(c.volunteer)} says ${c.qty} arrived</span><button data-c="${c.id}">Shelter: received</button></div>`).join('')}<div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`;
     }).join(''));
-    const sel = $('#needPick'), picked = sel.value; if (sel.options.length !== S.needs.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+    const sel = $('#needPick'), picked = sel.value; paint('#needPick', S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join(''));
     if (picked && S.needs.some((n) => n.id === picked)) sel.value = picked;
     for (const box of [$('#giftPoint'), $('#shPlace')]) if (!box.options.length) box.innerHTML = S.places.map((p) => `<option>${esc(p)}</option>`).join('');
     drawMap(); if (!writing && seen === writes) { drawLog(); drawVolunteer(); }   // a reply that crossed a tap is old news
@@ -193,8 +195,29 @@ document.addEventListener('click', async (e) => {
   if (d.c) { const r = await api('confirm', { claim: d.c }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.d) { const r = await api('deliver', { claim: d.d }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.r) { armed = {}; const r = await api('release', { claim: d.r }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
-  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`; await refresh(); }
+  if (d.re) {
+    const [claim, need, from] = d.re.split('|'), load = S.claims.find((c) => c.id === claim);
+    const r = await api('reassign', { claim, need, from });   // `from`: refused if someone else already moved it
+    await refresh();
+    const note = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`;
+    const here = S.needs.find((n) => n.id === from), over = here && load ? Math.min(here.claimed, Math.max(0, here.claimed + here.delivered - (here.wanted ?? here.asked))) : 0;
+    if (over > 0) offerRedirects(from, over, note); else $('#needMsg').innerHTML = note;
+  }
 });
+// The brief's hard case: units are already on the road to a shelter that now wants fewer.
+function offerRedirects(id, over, note = '') {
+  const here = S.needs.find((n) => n.id === id);
+  const room = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).map((n) => ({ id: n.id, shelter: n.shelter, left: n.remaining }));
+  let surplus = over;
+  const rows = S.claims.filter((c) => isOpen(c) && c.needId === id).map((c) => {
+    if (surplus <= 0) return '';
+    const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
+    if (!to) return `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`;
+    to.left -= c.qty; surplus -= c.qty;
+    return `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${to.id}|${id}">Redirect to ${esc(to.shelter)}</button></div>`;
+  }).join('');
+  $('#needMsg').innerHTML = `${note}<div class="alert"><b>${over} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.${rows || '<div class="mute">No other shelter currently needs this item.</div>'}</div>`;
+}
 $('#changeNeed').onclick = async () => {
   const id = $('#needPick').value, typed = $('#needQty').value;
   if (!/^\d+$/.test(typed)) { $('#needMsg').innerHTML = '<div class="alert">Enter a whole number, 0 or more.</div>'; return; }
@@ -205,11 +228,7 @@ $('#changeNeed').onclick = async () => {
   if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Updated to ${r.applied}.</div>`; return; }
   const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
   if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">${r.surplus} were already delivered. Request set to ${r.applied}.</div>`; return; }
-  // The brief's hard case: units are already on the road to a shelter that now wants fewer.
-  const stranded = S.claims.filter((c) => isOpen(c) && c.needId === id);
-  const here = S.needs.find((n) => n.id === id);
-  const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
-  $('#needMsg').innerHTML = `<div class="alert"><b>${onWay} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
+  offerRedirects(id, onWay);
 };
 // Adding to the drive: one press, one record, however slow the network is.
 async function add(button, path, body, done) {
@@ -254,5 +273,7 @@ $('#reset').onclick = async () => { const rb = $('#reset');
     rb.dataset.sure = '1'; rb.textContent = 'Tap again to reset';
     setTimeout(() => { if (rb.dataset.sure) { delete rb.dataset.sure; rb.textContent = 'Reset demo data'; } }, 4000); return;
   }
-  delete rb.dataset.sure; rb.disabled = true; rb.textContent = 'Resetting…'; await api('seed', {}); painted.clear(); $('#needPick').innerHTML = ''; $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
+  delete rb.dataset.sure; rb.disabled = true; rb.textContent = 'Resetting…';
+  const done = await api('seed', {}); painted.clear();
+  if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
 refresh(); setInterval(() => { if (!document.hidden && !busy) refresh(); }, 2000);   // a hidden tab costs nothing

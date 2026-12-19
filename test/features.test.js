@@ -193,3 +193,31 @@ for (const [name, make] of Object.entries(engines)) {
     const a = await e.audit(); assert.deepEqual([a.ok, a.delivered], [true, 10]);
   });
 }
+
+for (const [name, make] of Object.entries(engines)) {
+  test(`two confirmations at the same instant: one records it, the other is told it was done (${name})`, { skip: name === 'dynamodb' && skip }, async () => {
+    const e = await make();
+    await e.claim('c1', 'a', 'L1', 'N1', 5); await e.deliver('c1');
+    const rs = await Promise.all([e.confirm('c1'), e.confirm('c1'), e.confirm('c1')]);
+    assert.equal(rs.filter((r) => r.ok && !r.duplicate).length, 1, JSON.stringify(rs));
+    assert.equal(rs.filter((r) => r.duplicate).length, 2);
+  });
+  test(`finishing a load that is already finished says so in words (${name})`, { skip: name === 'dynamodb' && skip }, async () => {
+    const e = await make();
+    await e.claim('c1', 'a', 'L1', 'N1', 5); await e.deliver('c1');
+    assert.equal((await e.release('c1')).reason, 'not in claimed state');
+    assert.equal((await e.deliver('c1')).reason, 'not in claimed state');
+  });
+}
+
+test('a strange address does not stop the local server', async () => {
+  const { spawn } = await import('node:child_process');
+  const port = 41000 + Math.floor(Math.random() * 500);
+  const env = { ...process.env, PORT: String(port) }; delete env.DDB_ENDPOINT; delete env.TABLE;
+  const child = spawn('node', ['src/server.js'], { env, stdio: 'ignore' });
+  try {
+    let up = false; for (let i = 0; i < 50 && !up; i++) up = await fetch(`http://127.0.0.1:${port}/api/state`).then(() => true, () => new Promise((r) => setTimeout(() => r(false), 100)));
+    await fetch(`http://127.0.0.1:${port}//`).catch(() => {});
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/state`)).status, 200);
+  } finally { child.kill(); }
+});

@@ -29,21 +29,26 @@ const call = async (sandbox, path, body) => {
 };
 
 // Only the numbers: what each point holds and what each shelter has asked, promised and received.
-const counts = (lots, needs) => JSON.stringify([
+const counts = (lots, needs, claims) => JSON.stringify([
   lots.map((l) => [l.id, l.available, l.total]).sort(),
   needs.map((n) => [n.id, n.asked, n.claimed, n.delivered]).sort(),
+  // claims are compared only in the last read, when nothing is in flight: a change of claim state moves no counter,
+  // so a read during the run does not promise the two were taken at one instant
+  claims ? claims.map((c) => [c.id, c.state, c.needId, c.qty, Boolean(c.confirmed)]).sort() : null,
 ]);
+
+const of = (s, kind) => [...s.items].filter(([k]) => k.startsWith(kind)).map(([, v]) => v);
 
 // The same request on the reference ledger. Returns what the app should have answered.
 const model = {
   claim: (s, b) => ledger.claim(s, b.id, b.volunteer, b.lot, b.need, b.qty),
   pickup: (s, b) => ledger.pickup(s, b.claim), deliver: (s, b) => ledger.deliver(s, b.claim),
   release: (s, b) => ledger.release(s, b.claim), confirm: (s, b) => ledger.confirm(s, b.claim),
-  reassign: (s, b) => ledger.reassign(s, b.claim, b.need), need: (s, b) => ledger.changeNeed(s, b.need, b.asked),
+  reassign: (s, b) => ledger.reassign(s, b.claim, b.need, b.from), shelter: (s, b) => ledger.addShelter(s, b.id, b.shelter, b.type, b.asked, b.priority, b.place), need: (s, b) => ledger.changeNeed(s, b.need, b.asked),
   receive: (s, b) => ledger.receive(s, b.id, b.point, b.type, b.qty),
-  state: (s) => ({ counts: counts([...s.items].filter(([k]) => k.startsWith('lot#')).map(([, v]) => v), [...s.items].filter(([k]) => k.startsWith('need#')).map(([, v]) => v)) }),
+  state: (s, b) => ({ counts: counts(of(s, 'lot#'), of(s, 'need#'), b?.final ? of(s, 'claim#') : null) }),
 };
-const answer = (o) => JSON.stringify([o.ok, o.duplicate || false, o.applied, o.surplus, o.counts]);
+const answer = (o) => JSON.stringify([o.ok, o.duplicate || false, o.stale || false, o.applied, o.surplus, o.counts]);
 const unsettled = (o) => !o.ok && /busy|too much contention/.test(o.reason || '');
 
 const clone = (s) => { const c = new Store(); for (const [k, v] of s.items) c.items.set(k, { ...v }); return c; };
@@ -83,20 +88,21 @@ async function history(h) {
   const initial = new Store();
   for (const l of s.lots) ledger.addLot(initial, l.id, l.point, l.type, l.total);
   for (const n of s.needs) ledger.addNeed(initial, n.id, n.shelter, n.type, n.asked);
-  // Make stock scarce, so that requests really compete.
-  for (const [need, asked] of [['N1', 6], ['N2', 5]]) { await call(sandbox, 'need', { need, asked }); ledger.changeNeed(initial, need, asked); }
+  // Both limits must bind: blankets are 60 and 35 on the two lots, the shelters ask for 40 and 70.
+  for (const [need, asked] of [['N1', 40], ['N2', 70]]) { await call(sandbox, 'need', { need, asked }); ledger.changeNeed(initial, need, asked); }
 
   const ids = Array.from({ length: 6 }, (_, i) => `h${h}c${i}`), log = [];
   const next = () => {
     const x = rnd();
-    if (x < 0.34) return ['claim', { id: pick(ids), volunteer: 'v', lot: pick(['L1', 'L2']), need: pick(['N1', 'N2']), qty: pick([1, 2, 3, 5]) }];
+    if (x < 0.34) return ['claim', { id: pick(ids), volunteer: 'v', lot: pick(['L1', 'L2']), need: pick(['N1', 'N2']), qty: pick([5, 10, 20, 40]) }];
     if (x < 0.42) return ['pickup', { claim: pick(ids) }];
     if (x < 0.52) return ['deliver', { claim: pick(ids) }];
     if (x < 0.60) return ['release', { claim: pick(ids) }];
     if (x < 0.64) return ['confirm', { claim: pick(ids) }];
-    if (x < 0.74) return ['reassign', { claim: pick(ids), need: pick(['N1', 'N2']) }];
-    if (x < 0.84) return ['need', { need: pick(['N1', 'N2']), asked: pick([0, 2, 5, 9]) }];
-    if (x < 0.90) return ['receive', { id: pick([`h${h}g1`, `h${h}g2`]), point: 'GPREC', type: 'blanket', qty: 4 }];
+    if (x < 0.74) return ['reassign', { claim: pick(ids), need: pick(['N1', 'N2']), from: pick(['N1', 'N2', undefined]) }];
+    if (x < 0.84) return ['need', { need: pick(['N1', 'N2']), asked: pick([0, 20, 50, 90]) }];
+    if (x < 0.89) return ['receive', { id: pick([`h${h}g1`, `h${h}g2`]), point: 'GPREC', type: 'blanket', qty: pick([4, 4, 9]) }];
+    if (x < 0.91) return ['shelter', { id: pick(['N8', 'N9']), shelter: 'New shelter', type: 'blanket', asked: pick([5, 30]), priority: 3, place: 'Kallur' }];
     return ['state', undefined];
   };
   // every client's requests are drawn before any is sent, so a seed reproduces the same requests
@@ -106,28 +112,65 @@ async function history(h) {
       const sent = performance.now();
       const out = await call(sandbox, path, body);
       const returned = performance.now();
-      const got = path === 'state' ? { counts: counts(out.lots, out.needs) } : out;
+      const got = path === 'state' ? { counts: counts(out.lots, out.needs, null) } : out;
       if (path === 'state' && out.audit.verified === false) continue;   // the app said it could not take one picture
       log.push({ path, body, sent, returned, got });
     }
   }));
+  // one last read with nothing in flight, so that the effect of the last writes is observed too
+  const sent = performance.now(), end = await call(sandbox, 'state');
+  if (end.audit.verified === false) throw new Error('the last read was not verified');
+  log.push({ path: 'state', body: { final: true }, sent, returned: performance.now(), got: { counts: counts(end.lots, end.needs, end.claims) } });
   log.sort((a, b) => a.sent - b.sent);
   return { initial, log };
 }
 
-let failed = 0, requests = 0, granted = 0, unsure = 0, overlaps = 0, controls = 0;
-for (let h = 0; h < Number(HISTORIES); h++) {
-  const { initial, log } = await history(h);
+// The checker is tested before it is trusted: a history that breaks only real-time order must be rejected.
+{
+  const s = new Store(); ledger.addLot(s, 'L1', 'p', 'blanket', 5); ledger.addNeed(s, 'N1', 's', 'blanket', 5);
+  const claim = { path: 'claim', body: { id: 'a', volunteer: 'v', lot: 'L1', need: 'N1', qty: 5 }, sent: 0, returned: 1, got: { ok: true } };
+  const before = { path: 'state', sent: 2, returned: 3, got: model.state(s) };   // sent after the claim was answered, yet shows the stock untouched
+  if (linearizable(s, [claim, before]).ok || !linearizable(s, [claim, { ...before, sent: 0.5 }]).ok) { console.error('the checker itself is wrong'); process.exit(2); }
+}
+
+// Controls: the real history with ONE recorded answer falsified. Each must be rejected.
+const falsify = {
+  'one unit added to one point in the last read': (log) => log.map((e) => (e.body?.final ? { ...e, got: { counts: e.got.counts.replace(/\["L1",(\d+)/, (_, n) => `["L1",${+n + 1}`) } } : e)),
+  'a granted claim reported as refused': (log) => { const i = log.findIndex((e) => e.path === 'claim' && e.got.ok && !e.got.duplicate && log.filter((o) => o.body?.id === e.body.id).length === 1); return i < 0 ? null : log.map((e, k) => (k === i ? { ...e, got: { ok: false } } : e)); },
+};
+
+const histories = [];   // all recorded first: the search blocks this process, which would starve open connections
+for (let h = 0; h < Number(HISTORIES); h++) histories.push(await history(h));
+
+let failed = 0, requests = 0, unsure = 0, overlaps = 0, writes = 0;
+const granted = {}, refusals = {}, tried = {}, rejected = {};
+for (const [h, { initial, log }] of histories.entries()) {
   requests += log.length;
-  granted += log.filter((e) => e.got.ok).length;
-  unsure += log.filter((e) => unsettled(e.got)).length;
+  for (const e of log) {
+    if (e.path === 'state') continue;
+    writes++;
+    if (unsettled(e.got)) unsure++;
+    else if (e.got.ok) granted[e.path] = (granted[e.path] || 0) + 1;
+    else refusals[e.got.reason] = (refusals[e.got.reason] || 0) + 1;
+  }
   overlaps += log.filter((e, i) => log.some((o, j) => j !== i && o.sent < e.returned && e.sent < o.returned)).length;
   let verdict; try { verdict = linearizable(initial, log); } catch (e) { verdict = { ok: false, why: e.message }; }
-  if (!verdict.ok) { failed++; console.log(`history ${h}: NOT linearizable`, verdict.why || '', JSON.stringify(log.map((e) => [e.path, e.body, e.got, Math.round(e.sent), Math.round(e.returned)]))); }
-  // Control: the checker must reject a history in which one granted claim is reported one unit too many in a later read.
-  const lied = [...log, { path: 'state', sent: Math.max(...log.map((e) => e.returned)) + 1, returned: Infinity, got: { counts: 'a number nobody ever had' } }];
-  try { if (!linearizable(initial, lied).ok) controls++; } catch { /* no verdict counts as not rejected */ }
+  if (!verdict.ok) { failed++; console.log(`history ${h}: NOT linearizable`, verdict.why || '', JSON.stringify(log.map((e) => [e.path, e.body, e.got, Math.round(e.sent), Math.round(e.returned)]))); continue; }
+  for (const [name, lie] of Object.entries(falsify)) {
+    const bad = lie(log); if (!bad) continue;
+    tried[name] = (tried[name] || 0) + 1;
+    try { if (!linearizable(initial, bad).ok) rejected[name] = (rejected[name] || 0) + 1; } catch { /* no verdict is not a rejection */ }
+  }
 }
-console.log(`${HISTORIES} histories, ${requests} requests from ${CLIENTS} concurrent clients (${overlaps} overlapped another request), ${granted} granted, ${unsure} answered busy`);
-console.log(`linearizable: ${Number(HISTORIES) - failed}/${HISTORIES}. Control (a false read appended) rejected: ${controls}/${HISTORIES}`);
-process.exit(failed || controls !== Number(HISTORIES) ? 1 : 0);
+// A run that exercised nothing must not pass.
+const thin = [];
+for (const op of ['claim', 'deliver', 'release', 'reassign', 'need', 'receive']) if (!granted[op]) thin.push(`no ${op} was ever granted`);
+for (const why of ['lot no longer has that many', 'shelter no longer needs that many']) if (!refusals[why]) thin.push(`"${why}" was never seen`);
+if (unsure > writes * 0.05) thin.push(`${unsure} of ${writes} writes answered busy`);
+console.log(`${HISTORIES} histories, ${requests} requests from ${CLIENTS} concurrent clients (${overlaps} overlapped another request); ${Object.values(granted).reduce((a, b) => a + b, 0)} writes granted, ${unsure} answered busy`);
+console.log(`refused for lack of stock: ${refusals['lot no longer has that many'] || 0}, shelter already full: ${refusals['shelter no longer needs that many'] || 0}`);
+console.log(`linearizable: ${Number(HISTORIES) - failed}/${HISTORIES}`);
+for (const name of Object.keys(falsify)) console.log(`control, ${name}: rejected ${rejected[name] || 0}/${tried[name] || 0}`);
+if (thin.length) console.log(`run too thin to count: ${thin.join('; ')}`);
+const controlsHeld = Object.keys(falsify).every((n) => tried[n] && rejected[n] === tried[n]);
+process.exit(failed || thin.length || !controlsHeld ? 1 : 0);

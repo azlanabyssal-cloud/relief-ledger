@@ -89,6 +89,7 @@ export function addShelter(store, id, shelter, type, asked, priority, place) {
 export function deliver(store, claimId) {
   const c = store.get(claimKey(claimId));
   if (!c) return { ok: false, reason: 'unknown claim' };
+  if (!isOpen(c.state)) return { ok: false, reason: 'not in claimed state' };
   return store.transact([
     { key: claimKey(claimId), check: (x) => x && isOpen(x.state), apply: (x) => ({ ...x, state: 'delivered' }) },
     { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, delivered: n.delivered + c.qty, v: n.v + 1 }) },
@@ -109,6 +110,7 @@ const freed = (n, q) => {
 export function release(store, claimId) {
   const c = store.get(claimKey(claimId));
   if (!c) return { ok: false, reason: 'unknown claim' };
+  if (!isOpen(c.state)) return { ok: false, reason: 'not in claimed state' };
   return store.transact([
     { key: claimKey(claimId), check: (x) => x && isOpen(x.state), apply: (x) => ({ ...x, state: 'released' }) },
     { key: lotKey(c.lotId), check: (l) => !!l, apply: (l) => ({ ...l, available: l.available + c.qty, v: l.v + 1 }) },

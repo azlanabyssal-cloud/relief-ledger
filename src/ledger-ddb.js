@@ -154,9 +154,14 @@ export async function confirm(db, claimId) {
   if (!c) return { ok: false, reason: 'unknown claim' };
   if (c.confirmed) return { ok: true, duplicate: true };
   if (c.state !== 'delivered') return { ok: false, reason: 'not marked delivered yet' };
-  // `delivered` is a final state, so nothing can change it under us; a repeat writes the same value.
-  await send(db, [{ Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET confirmed = :y', ConditionExpression: '#s = :d', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':y': true, ':d': 'delivered' } } }]);
-  return { ok: true };
+  // `delivered` is a final state. The second condition makes exactly one of two simultaneous taps the first.
+  try {
+    await send(db, [{ Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET confirmed = :y', ConditionExpression: '#s = :d AND attribute_not_exists(confirmed)', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':y': true, ':d': 'delivered' } } }]);
+    return { ok: true };
+  } catch (e) {
+    if (!isCancel(e)) throw e;
+    return (await get(db, `claim#${claimId}`))?.confirmed ? { ok: true, duplicate: true } : { ok: false, reason: 'busy, try again' };
+  }
 }
 
 export async function receive(db, giftId, point, type, qty) {

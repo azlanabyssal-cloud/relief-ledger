@@ -11,9 +11,9 @@ const readBody = (req) => new Promise((resolve) => {
 });
 
 http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://x');
+  const path = req.url.split('?')[0];   // never throws, whatever was typed
   const body = req.method === 'POST' ? await readBody(req) : {};
-  const out = body.__error ? { code: 400, type: 'application/json', body: JSON.stringify({ ok: false, error: body.__error }) } : await handle(req.method, u.pathname, body, req.headers.authorization, req.headers['x-request-id'], req.headers['x-sandbox']);
+  const out = body.__error ? { code: 400, type: 'application/json', body: JSON.stringify({ ok: false, error: body.__error }) } : await handle(req.method, path, body, req.headers.authorization, req.headers['x-request-id'], req.headers['x-sandbox']);
   res.writeHead(out.code, { 'content-type': out.type, ...out.headers });
   res.end(out.body);
 }).listen(Number(process.env.PORT) || 3000, () => console.log(`Relief Ledger on http://localhost:${process.env.PORT || 3000}`));

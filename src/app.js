@@ -72,7 +72,7 @@ const REFUSE = {
     && 'claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters',
   '/api/pickup': needsClaim, '/api/confirm': needsClaim, '/api/deliver': needsClaim, '/api/release': needsClaim,
   '/api/reassign': (b) => !(isId(b.claim) && isId(b.need) && optionalId(b.from)) && 'claim and need ids required',
-  '/api/need': (b) => !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000) && 'need id and asked (whole number >= 0) required',
+  '/api/need': (b) => !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000) && 'asked must be a whole number from 0 to 1,000,000, for a known shelter',
   '/api/receive': (b) => !(optionalId(b.id) && isPlace(b.point) && ITEM_TYPES.includes(b.type) && upTo(b.qty, 1000))
     && 'donation needs a known collection point, an item type and 1 to 1000 items',
   '/api/shelter': (b) => !(optionalId(b.id) && isText(b.shelter, 40) && ITEM_TYPES.includes(b.type) && isPlace(b.place) && upTo(b.asked, 1000) && upTo(b.priority, 5))
