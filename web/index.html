@@ -40,7 +40,7 @@
   .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:28px; padding:2px 10px; font-size:12px; }
   footer { padding:0 24px 28px; color:var(--mute); font-size:12px; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
-  @media (max-width: 600px) { .top { position:static; } }
+  @media (max-width: 600px) { .top { position:static; } #map text { font-size:18px; } }
 </style>
 </head>
 <body>
@@ -120,7 +120,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Each browser gets its own copy of the demo data, so one visitor's reset or claims never touch another's.
 const sandbox = localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
 localStorage.setItem('rl_sandbox', sandbox);
+// While a tap is being saved, the background refresh leaves the buttons alone, so none can be pressed twice.
 async function api(p, body) {
+  if (!body) return send(p);
+  writing++;
+  try { return await send(p, body); } finally { writing--; painted.clear(); }
+}
+async function send(p, body) {
   if (p === 'claim' && body && !body.id) body = { ...body, id: 'w' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) };
   const retry = !body || p === 'claim';
   for (let i = 0; ; i++) {
@@ -134,7 +140,9 @@ async function api(p, body) {
   }
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let S = null, lastPlan = null, busy = null;
+let S = null, lastPlan = null, busy = null, writing = 0;
+// ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
+const me = (new URLSearchParams(location.search).get('v') || 'you').slice(0, 40);
 const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
 const lotName = (id) => S.lots.find((l) => l.id === id)?.point || id;
 const needName = (id) => S.needs.find((n) => n.id === id)?.shelter || id;
@@ -149,10 +157,12 @@ function drawMap() {
   const [a0, a1, o0, o1] = [Math.min(...la), Math.max(...la), Math.min(...lo), Math.max(...lo)];
   const X = (p) => 50 + ((p.lon - o0) / (o1 - o0 || 1)) * 540, Y = (p) => 350 - ((p.lat - a0) / (a1 - a0 || 1)) * 300;
   let g = '';
+  // A name near an edge grows inwards, so it is never cut off (the labels are large on phones).
+  const at = (x) => (x < 130 ? `x="${x - 20}" text-anchor="start"` : x > 510 ? `x="${x + 20}" text-anchor="end"` : `x="${x}" text-anchor="middle"`);
   const open = S.claims.filter((c) => c.state === 'claimed');
   for (const c of open) { const A = S.where.lots[c.lotId], B = S.where.needs[c.needId]; if (A && B) g += `<line x1="${X(A)}" y1="${Y(A)}" x2="${X(B)}" y2="${Y(B)}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
-  for (const l of S.lots) { const p = S.where.lots[l.id]; const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${X(p) - r / 2}" y="${Y(p) - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text x="${X(p)}" y="${Y(p) + r / 2 + 14}" text-anchor="middle" fill="#16191f" font-size="12">${esc(l.point)}</text><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
-  for (const n of S.needs) { const p = S.where.needs[n.id]; const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${X(p)}" cy="${Y(p)}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text><text x="${X(p)}" y="${Y(p) - 26}" text-anchor="middle" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0])}</text>`; }
+  for (const l of S.lots) { const p = S.where.lots[l.id]; const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${X(p) - r / 2}" y="${Y(p) - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text ${at(X(p))} y="${Y(p) + r / 2 + 14}" fill="#16191f" font-size="12">${esc(l.point)}</text><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
+  for (const n of S.needs) { const p = S.where.needs[n.id]; const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${X(p)}" cy="${Y(p)}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text><text ${at(X(p))} y="${Y(p) - 26}" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0])}</text>`; }
   paint('#map', g);
 }
 
@@ -164,7 +174,7 @@ function drawLog() {
 
 // The volunteer's whole job on one phone screen: what I am carrying, then what still needs carrying.
 function drawVolunteer() {
-  const mine = S.claims.filter((c) => c.state === 'claimed' && c.volunteer === 'you');
+  const mine = S.claims.filter((c) => c.state === 'claimed' && c.volunteer === me);
   const runs = mine.map((c) => `<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}</span><span class="vbtns"><button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button></span></div>`).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
@@ -184,11 +194,12 @@ async function load() {
     const next = await api('state');
     if (!next.audit) return;   // a failed read keeps the last good screen
     S = next;
-    const la = S.lastAudit, line = $('#proofLine'); line.hidden = !la;
+    const la = S.lastAudit; $('#proofLine').hidden = false;
+    const whose = `<span>${S.sandboxed ? 'You are in your own private copy of the demo data' : 'Shared demo: other visitors can change these numbers'}</span>`;
+    if (!la) paint('#proofLine', whose);
     if (la) { const m = Math.max(0, Math.round((Date.now() - la.at) / 60000));
-      paint('#proofLine', `<b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>${S.sandboxed ? '<span>You are in your own private copy of the demo data</span>' : ''}`); }
+      paint('#proofLine', whose + ` <b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>`); }
     $('#stressPanel').hidden = !!S.publicDemo;
-    if (S.publicDemo && $('#walkStress')) { $('#walkStress').remove(); document.querySelectorAll('.path[aria-label] span').forEach((x, i) => { x.textContent = x.textContent.replace(/^\d+/, i + 1); }); }
     const a = S.audit;
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on AWS DynamoDB' : 'Test mode: no database';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
@@ -197,41 +208,48 @@ async function load() {
     paint('#auditNums', `<b>${a.available}</b> in stock + <b>${a.claimed}</b> on the way + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`);
     paint('#needs', S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} on the way · asked for ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join(''));
     const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
-    drawMap(); drawLog(); drawVolunteer();
+    drawMap(); if (!writing) { drawLog(); drawVolunteer(); }
 }
 
 $('#plan').onclick = async () => {
   await refresh();
   const r = await api('plan'); lastPlan = r.plan;
+  if (!r.plan) { $('#moves').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
   $('#moves').innerHTML = r.plan.moves.length ? r.plan.moves.map((m, i) => `<div class="mv"><div><b>${m.qty}</b> ${esc(m.type)}s · ${esc(lotName(m.lot))} → ${esc(needName(m.need))} <span class="mute">${m.km.toFixed(1)} km</span></div><button data-m="${i}">Claim</button></div>`).join('') : '<div class="mute">Every need is covered, or nothing in stock matches.</div>';
   const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)).toFixed(1) : '0.0';
   $('#planNote').innerHTML = `Total driving: <b class="num">${Math.round(r.plan.unitKm)}</b> item-km. Picking the nearest site each time would need <span class="num">${Math.round(r.greedy.unitKm)}</span> (${saved}% more efficient). Urgent need left unmet: <b class="num">${r.plan.unmetWeighted}</b>.`;
 };
+const why = (r) => esc(r.reason || r.error || 'could not save: try again');
+const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${why(r)}</div>`; };
 document.addEventListener('click', async (e) => {
   const t = e.target;
   const d = t.dataset;
-  if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take)) { t.disabled = true; t.textContent = 'Saving…'; painted.clear(); }
+  if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take)) { t.disabled = true; t.textContent = 'Saving…'; }
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
-    const r = await api('claim', { volunteer: 'you', lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? '<div class="alert good">It is yours. Tap Delivered after you hand it over.</div>' : `<div class="alert">Not taken: ${esc(r.reason || r.error)}</div>`;
+    const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
+    $('#volMsg').innerHTML = r.ok ? '<div class="alert good">It is yours. Tap Delivered after you hand it over.</div>' : `<div class="alert">Not taken: ${why(r)}</div>`;
     t.disabled = false; await refresh();
   }
-  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: 'you', lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + r.reason; await refresh(); }
-  if (t.dataset.d) { await api('deliver', { claim: t.dataset.d }); await refresh(); }
-  if (t.dataset.r) { await api('release', { claim: t.dataset.r }); await refresh(); }
-  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${esc(r.reason)}</div>`; await refresh(); }
+  if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + (r.reason || r.error); await refresh(); }
+  if (t.dataset.d) { const r = await api('deliver', { claim: t.dataset.d }); if (!r.ok) say(r); await refresh(); }
+  if (t.dataset.r) { const r = await api('release', { claim: t.dataset.r }); if (!r.ok) say(r); await refresh(); }
+  if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`; await refresh(); }
 });
 $('#changeNeed').onclick = async () => {
-  const id = $('#needPick').value, r = await api('need', { need: id, asked: +$('#needQty').value });
+  const id = $('#needPick').value, typed = $('#needQty').value;
+  if (!/^\d+$/.test(typed)) { $('#needMsg').innerHTML = '<div class="alert">Enter a whole number, 0 or more.</div>'; return; }
+  const r = await api('need', { need: id, asked: +typed });
   await refresh();
-  if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${esc(r.reason)}</div>`; return; }
+  if (!r.ok) { $('#needMsg').innerHTML = `<div class="alert">${why(r)}</div>`; return; }
   if (!r.surplus) { $('#needMsg').innerHTML = `<div class="alert good">Updated to ${r.applied}.</div>`; return; }
+  const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
+  if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">${r.surplus} were already delivered. Request set to ${r.applied}.</div>`; return; }
   // The brief's hard case: units are already on the road to a shelter that now wants fewer.
   const stranded = S.claims.filter((c) => c.state === 'claimed' && c.needId === id);
   const here = S.needs.find((n) => n.id === id);
   const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
-  $('#needMsg').innerHTML = `<div class="alert"><b>${r.surplus} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
+  $('#needMsg').innerHTML = `<div class="alert"><b>${onWay} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
 };
 $('#stress').onclick = async () => {
   const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Running…';

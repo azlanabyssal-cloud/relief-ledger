@@ -6,10 +6,13 @@ import { everyLedger, recordAudit } from './app.js';
 export const handler = async () => {
   let ledgers = 0, broken = 0, units = 0, released = 0; const problems = [];
   for (const l of await everyLedger()) {
-    released += (await l.sweep()).released;
-    const a = await l.audit();
-    ledgers++; units += a.lotTotal;
-    if (!a.ok) { broken++; problems.push(...a.problems); }
+    ledgers++;
+    try {
+      released += (await l.sweep()).released;
+      const a = await l.audit();
+      units += a.lotTotal;
+      if (!a.ok) { broken++; problems.push(...a.problems); }
+    } catch (e) { broken++; problems.push(String(e.message || e)); }   // one bad ledger must not stop the rest
   }
   await recordAudit({ at: Date.now(), ledgers, broken });
   console.log(JSON.stringify({

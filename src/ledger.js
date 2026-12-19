@@ -47,6 +47,16 @@ export function deliver(store, claimId) {
   ]);
 }
 
+// Units leave a shelter's in-transit count. If it had cut its request below what was on the road, the
+// request shrinks with them, so it does not start asking again for what it said it no longer wants.
+// `wanted` is kept only while the shelter still has more on the road than it now wants.
+const settle = (n) => { const { wanted, ...rest } = n; return wanted !== undefined && n.asked > wanted ? n : rest; };
+const freed = (n, q) => {
+  const next = { ...n, claimed: n.claimed - q, v: n.v + 1 };
+  if (n.wanted !== undefined) next.asked = Math.max(n.wanted, next.claimed + next.delivered);
+  return settle(next);
+};
+
 // Release: a volunteer drops out or a claim expires. Units go back to the lot and to the need.
 export function release(store, claimId) {
   const c = store.get(claimKey(claimId));
@@ -54,7 +64,7 @@ export function release(store, claimId) {
   return store.transact([
     { key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'released' }) },
     { key: lotKey(c.lotId), check: (l) => !!l, apply: (l) => ({ ...l, available: l.available + c.qty, v: l.v + 1 }) },
-    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, v: n.v + 1 }) },
+    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => freed(n, c.qty) },
   ]);
 }
 
@@ -73,7 +83,7 @@ export function reassign(store, claimId, newNeedId, from) {
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
   const r = store.transact([
     { key: claimKey(claimId), check: (x) => x && x.state === 'claimed' && x.needId === c.needId, apply: (x) => ({ ...x, needId: newNeedId }) },
-    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, v: n.v + 1 }) },
+    { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => freed(n, c.qty) },
     { key: needKey(newNeedId), check: (n) => n && n.asked - n.claimed - n.delivered >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed + c.qty, v: n.v + 1 }) },
   ]);
   return r.ok ? { ok: true } : { ok: false, reason: 'that shelter no longer needs that many' };
@@ -87,7 +97,7 @@ export function changeNeed(store, needId, newAsked) {
   if (!n) return { ok: false, reason: 'unknown need' };
   const committed = n.claimed + n.delivered;
   const applied = Math.max(newAsked, committed);
-  const r = store.transact([{ key: needKey(needId), check: (x) => x && x.v === n.v, apply: (x) => ({ ...x, asked: applied, v: x.v + 1 }) }]);
+  const r = store.transact([{ key: needKey(needId), check: (x) => x && x.v === n.v, apply: (x) => settle({ ...x, asked: applied, wanted: newAsked, v: x.v + 1 }) }]);
   if (!r.ok) return changeNeed(store, needId, newAsked); // someone else wrote first: re-read and retry
   return { ok: true, applied, surplus: Math.max(0, committed - newAsked) };
 }

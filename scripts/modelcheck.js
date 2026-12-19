@@ -38,6 +38,8 @@ while (frontier.length) {
     if (seen.has(k)) continue;
     seen.add(k);
     const a = audit(t);
+    // A shelter that cut its request never asks for more than it wanted, or than is already committed to it.
+    for (const [key, n] of t.items) if (key.startsWith('need#') && n.wanted !== undefined && n.asked !== Math.max(n.wanted, n.claimed + n.delivered)) { a.ok = false; a.problems.push(`${key} asks again after a cut`); }
     if (!a.ok) { bad++; if (bad <= 3) console.log('VIOLATION', a.problems, k.slice(0, 300)); }
     next.push(t);
   }

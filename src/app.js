@@ -112,6 +112,7 @@ async function route(method, pathname, b = {}, authHeader) {
     return json(404, { error: 'not found' });
   } catch (e) { return json(500, { error: String(e.message || e) }); }
 }
+const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
 
 // Observability: every request gets an id (the caller's x-request-id, else a new one), is timed, and writes ONE
@@ -139,7 +140,7 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route']], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
-    Route: pathname, method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
+    Route: ROUTES.has(pathname) ? pathname : 'other', path: pathname.slice(0, 200), method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
   return { ...out, headers: { 'x-request-id': id } };
 }
 

@@ -1,7 +1,8 @@
 // Visitor sandboxes: one visitor's claims and reset must not touch another's data or the shared data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-process.env.LOG_REQUESTS = '0'; process.env.MAX_SANDBOXES_PER_DAY = '1000000000';   // the daily cap has its own test delete process.env.AUTH_SECRET; delete process.env.TABLE;
+process.env.LOG_REQUESTS = '0'; process.env.MAX_SANDBOXES_PER_DAY = '1000000000';   // the daily cap has its own test
+delete process.env.AUTH_SECRET; delete process.env.TABLE;
 const local = 'http://localhost:8000';
 const up = await fetch(local).then(() => true, () => false);
 process.env.DDB_ENDPOINT = up ? local : '';           // DynamoDB Local when it runs, else in-memory

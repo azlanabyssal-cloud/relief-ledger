@@ -23,7 +23,7 @@ const M = [
   ['release forgets to return units to the lot', 'available: l.available + c.qty, v: l.v + 1', 'available: l.available, v: l.v + 1', 'ledger.js'],
   ['reassign skips the item-type check', 'if (n1.type !== n2.type) return', 'if (false) return', 'ledger.js'],
   ['reassign lets a shelter take more than it needs', 'check: (n) => n && n.asked - n.claimed - n.delivered >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed + c.qty', 'check: (n) => !!n, apply: (n) => ({ ...n, claimed: n.claimed + c.qty', 'ledger.js'],
-  ['reassign does not free the old shelter', 'claimed: n.claimed - c.qty, v: n.v + 1 }) },\n    { key: needKey(newNeedId)', 'claimed: n.claimed, v: n.v + 1 }) },\n    { key: needKey(newNeedId)', 'ledger.js'],
+  ['reassign does not free the old shelter', 'apply: (n) => freed(n, c.qty) },\n    { key: needKey(newNeedId)', 'apply: (n) => n },\n    { key: needKey(newNeedId)', 'ledger.js'],
   ['need change can strand units (drops below committed)', 'const applied = Math.max(newAsked, committed);', 'const applied = newAsked;', 'ledger.js'],
   ['need change misreports the surplus', 'surplus: Math.max(0, committed - newAsked)', 'surplus: 0', 'ledger.js'],
   ['audit ignores conservation', "if (sums.available + sums.claimed + sums.delivered !== sums.lotTotal) problems.push('units not conserved');", '', 'ledger.js'],

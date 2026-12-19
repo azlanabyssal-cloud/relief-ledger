@@ -14,7 +14,10 @@ export function scopeDb(db, sid, gen = '') {
   const base = db.base || db.doc;
   const space = `${sid ? `sbx#${sid}` : 'root'}${gen ? `#g${gen}` : ''}`;
   const key = (k) => ({ pk: space, sk: k.pk });
-  const item = (i) => ({ ...i, pk: space, sk: i.pk, ...(sid ? { ttl: Math.floor(Date.now() / 1000) + TTL_HOURS * 3600 } : {}) });   // only visitor data expires
+  // Only visitor data expires. The clock is read once, so a retried write is byte-identical (same idempotency
+  // token). The pointer expires first and the data much later, so TTL never deletes half of a live ledger.
+  const now = Math.floor(Date.now() / 1000);
+  const item = (i) => ({ ...i, pk: space, sk: i.pk, ...(sid ? { ttl: now + TTL_HOURS * 3600 * (i.pk.startsWith('meta#') ? 1 : 8) } : {}) });
   const back = (i) => { if (!i) return i; const { sk, ...rest } = i; return { ...rest, pk: sk }; };
   const op = (x) => ({ ...x, ...(x.Key ? { Key: key(x.Key) } : {}), ...(x.Item ? { Item: item(x.Item) } : {}) });
   const send = async (cmd) => {

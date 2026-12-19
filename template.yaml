@@ -90,6 +90,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/audit-job.handler
+      Timeout: 300
       ReservedConcurrentExecutions: !If [HasCap, 1, !Ref 'AWS::NoValue']
       Policies:
         - Version: '2012-10-17'
