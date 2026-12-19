@@ -33,4 +33,4 @@
 
 **Reading while claims are written.** Found on AWS: a Scan is not a snapshot, and 1 read in 80 reported broken books that were correct. The lot and need counters are now read in one transaction before and after the claims (`test/consistency.test.js`). Each visitor's data is its own DynamoDB partition, read with Query.
 
-**A visitor returning after their data expired** gets a freshly seeded copy, not an empty page. **New sandboxes are capped at 500 a day** by one atomic counter, which limits new copies only; total writes are not capped, only the request rate (reserved concurrency); later visitors use the shared ledger (`test/sandbox-life.test.js`).
+**A visitor returning after their data expired** gets a freshly seeded copy, not an empty page. **New sandboxes are capped a day (3,000 on the deployed demo)** by one atomic counter, which limits new copies only; total writes are not capped, only the request rate (reserved concurrency); later visitors use the shared ledger (`test/sandbox-life.test.js`).

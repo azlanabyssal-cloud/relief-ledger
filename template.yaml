@@ -37,6 +37,7 @@ Globals:
       Variables:
         TABLE: !Ref Table
         PUBLIC_DEMO: '1'   # no stress route, no client-chosen sweep time on the open link
+        MAX_SANDBOXES_PER_DAY: '3000'   # cost guard; a test run can use hundreds, so keep room for real visitors
 
 Resources:
   Table:

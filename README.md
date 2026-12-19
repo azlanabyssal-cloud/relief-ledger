@@ -83,7 +83,7 @@ On the in-memory store the page says so, and its "race" is not a true race becau
 - The planner moves units to shelters; it does not plan vehicle routes.
 - The public demo has no sign-in, so anyone with a drive's link can do everything on it. The token rules are tested in code but the page has no way to sign in.
 - **Confirmation is not proof of identity.** The shelter can tap "received" on a delivered load, but without sign-in anyone with the link can tap it. The audit proves the arithmetic, not that goods arrived.
-- You cannot set up your own drive: every visitor gets a copy of the made-up one, for 24 hours (up to 500 new copies a day; after that visitors share one).
+- You cannot set up your own drive: every visitor gets a copy of the made-up one, for 24 hours (up to 3,000 new copies a day on the deployed demo; after that visitors share one).
 - English only, and it needs a connection to claim. It says when its numbers are old.
 - Names are free text and visible to anyone with the link: see [PRIVACY.md](docs/PRIVACY.md).
 - Place names are real; the stock, requests and priorities are invented, and no organisation named is involved.
