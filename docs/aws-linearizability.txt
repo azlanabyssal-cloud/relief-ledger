@@ -1,0 +1,4 @@
+# node scripts/linearize.js <function-url> 40 8 6   (19 Dec 2026, commit 5432433, MaxConcurrency=50, from one laptop in India, app in Sydney)
+seed 168150
+40 histories, 1920 requests from 8 concurrent clients (1919 overlapped another request), 672 granted, 0 answered busy
+linearizable: 40/40. Control (a false read appended) rejected: 40/40
