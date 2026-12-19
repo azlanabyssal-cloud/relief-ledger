@@ -25,7 +25,7 @@ The write path stays one synchronous transaction (it must, because the answer is
 - Live counters stay in DynamoDB; history never slows the hot path.
 
 ## What this project can truthfully claim today
-Exact accounting under concurrency (verified), idempotent retries, claim expiry, a stream already enabled on the table, and an engine behind one interface so the key schema above can change without touching the rules. It cannot claim measured throughput on AWS, sharding, push updates or archiving: none exist yet.
+Exact accounting under concurrency (verified), idempotent retries, claim expiry, a stream already enabled on the table, and an engine behind one interface so the key schema above can change without touching the rules. It cannot claim a per-item ceiling on AWS, sharding, push updates or archiving: none exist yet.
 
 ## Order I would build them
-1. Drive-scoped keys (isolates drives). 2. Measure on AWS: find the real per-item ceiling. 3. Streams consumer for alerts. 4. Cognito roles. 5. Archive pipeline. 6. Sharding only if step 2 shows a drive that needs it.
+1. Drive-scoped keys (isolates drives). 2. Load from several machines to find the real per-item ceiling. 3. Streams consumer for alerts. 4. Cognito roles. 5. Archive pipeline. 6. Sharding only if step 2 shows a drive that needs it.
