@@ -199,7 +199,9 @@ document.addEventListener('click', async (e) => {
     const [claim, need, from] = d.re.split('|'), load = S.claims.find((c) => c.id === claim);
     const r = await api('reassign', { claim, need, from });   // `from`: refused if someone else already moved it
     await refresh();
-    const note = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`;
+    // The driver's page shows the change only while it is open, so the coordinator gets a ready message to send.
+    const change = load && `${load.volunteer}, change of plan: take the ${load.qty} to ${needName(need)}, not to ${needName(from)}. ${driveLink()}`;
+    const note = r.ok ? `<div class="alert good">Sent to the new shelter. Every item is still accounted for.${load ? ` <a href="https://wa.me/?text=${encodeURIComponent(change)}" target="_blank" rel="noopener">Tell ${esc(load.volunteer)} on WhatsApp</a>` : ''}</div>` : `<div class="alert">${why(r)}</div>`;
     const here = S.needs.find((n) => n.id === from), over = here && load ? Math.min(here.claimed, Math.max(0, here.claimed + here.delivered - (here.wanted ?? here.asked))) : 0;
     if (over > 0) offerRedirects(from, over, note); else $('#needMsg').innerHTML = note;
   }
