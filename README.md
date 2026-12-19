@@ -1,5 +1,7 @@
 # Relief Ledger: every blanket, counted once
 
+**Try it live:** https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/ (made-up data; you get your own copy. A demo link, taken down after judging.)
+
 For volunteer coordinators who run winter blanket and jacket drives. Relief Ledger shows what each collection point holds, what each shelter asks for, and which volunteer is carrying what. When two volunteers want the same blankets and there is only enough for one, only one gets them. When a shelter asks for fewer while a volunteer is on the way, the page offers another shelter for that load, if one can take it.
 
 **What AWS does:** one Lambda function serves the page and the API. Each claim is one DynamoDB transaction with conditions, so the database decides who gets the stock. A second Lambda job audits the counts every 5 minutes.
@@ -83,3 +85,6 @@ Built with Claude Code (Anthropic's AI coding tool): it wrote much of the code, 
 
 ## Evidence
 Every measured claim, with the command that reproduces it and where it ran: [docs/EVIDENCE.md](docs/EVIDENCE.md).
+
+## License
+[MIT](LICENSE).
