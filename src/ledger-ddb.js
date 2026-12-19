@@ -59,6 +59,13 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
   const [lot, need] = await Promise.all([get(db, `lot#${lotId}`), get(db, `need#${needId}`)]);
   if (!lot || !need) return { ok: false, reason: 'unknown lot or need' };
   if (lot.type !== need.type) return { ok: false, reason: 'item types differ' };
+  // Say no from the read when there is already not enough: a doomed transaction costs double and collides with
+  // the winners. The read is only a shortcut; the conditions below still decide every claim that is granted.
+  if (lot.available < qty || need.remaining < qty) {
+    const twin = await get(db, `claim#${claimId}`);   // our own earlier attempt may be what used up the stock
+    if (twin && sameClaim(twin, volunteer, lotId, needId, qty)) return { ok: true, duplicate: true };
+    return { ok: false, reason: lot.available < qty ? 'lot no longer has that many' : 'shelter no longer needs that many' };
+  }
   try {
     await send(db, [
       { Update: { TableName: db.table, Key: { pk: `lot#${lotId}` }, UpdateExpression: 'SET available = available - :q, v = v + :one', ConditionExpression: 'available >= :q', ExpressionAttributeValues: { ':q': qty, ':one': 1 } } },
