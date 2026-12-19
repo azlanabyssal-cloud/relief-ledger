@@ -3,7 +3,7 @@
 // state appears, and runs the full audit in each. A passing run is a proof for this world, not a sample.
 // Usage: node scripts/modelcheck.js [claimIds=4] [lots=2] [needs=3]
 import { Store } from '../src/store.js';
-import { addLot, addNeed, claim, deliver, release, reassign, changeNeed, audit } from '../src/ledger.js';
+import { addLot, addNeed, claim, pickup, deliver, release, reassign, changeNeed, sweep, audit } from '../src/ledger.js';
 
 const C = Number(process.argv[2] || 4), L = Number(process.argv[3] || 2), N = Number(process.argv[4] || 3);
 const QTY = [1, 2, 3], ASKED = [0, 2, 4, 6];
@@ -23,6 +23,7 @@ const ops = [];
 for (let c = 0; c < C; c++) {
   for (let l = 0; l < L; l++) for (let n = 0; n < N; n++) for (const q of QTY) ops.push((s) => claim(s, `c${c}`, "v", `L${l}`, `N${n}`, q, 0));
   ops.push((s) => deliver(s, `c${c}`), (s) => release(s, `c${c}`));
+  if (process.env.PICKUP === '1') ops.push((s) => pickup(s, `c${c}`), (s) => sweep(s, Number.MAX_SAFE_INTEGER));
   for (let n = 0; n < N; n++) ops.push((s) => reassign(s, `c${c}`, `N${n}`));
 }
 for (let n = 0; n < N; n++) for (const a of ASKED) ops.push((s) => changeNeed(s, `N${n}`, a));

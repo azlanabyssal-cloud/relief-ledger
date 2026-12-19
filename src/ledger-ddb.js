@@ -6,6 +6,7 @@ import { scopeDb } from './sandbox.js';
 // conditions are the same checks as src/ledger.js, so the database (not our code) decides who wins
 // a race. Works unchanged against DynamoDB Local (no account) and against AWS.
 import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
+import { isOpen, lotIdFor, ITEM_TYPES, MAX_SHELTERS } from './ledger.js';
 import { DynamoDBDocumentClient, TransactWriteCommand, PutCommand, GetCommand, QueryCommand, TransactGetCommand } from '@aws-sdk/lib-dynamodb';
 
 export function connect({ endpoint = process.env.DDB_ENDPOINT, region = process.env.AWS_REGION || 'ap-south-1', table = process.env.TABLE || 'kambali' } = {}) {
@@ -28,7 +29,7 @@ export async function resetTable(db) {
 
 const put = (db, item) => db.doc.send(new PutCommand({ TableName: db.table, Item: item }));
 export const addLot = (db, id, point, type, qty) => put(db, { pk: `lot#${id}`, id, point, type, available: qty, total: qty, v: 0 });
-export const addNeed = (db, id, shelter, type, asked) => put(db, { pk: `need#${id}`, id, shelter, type, asked, remaining: asked, claimed: 0, delivered: 0, v: 0 });
+export const addNeed = (db, id, shelter, type, asked, extra = {}) => put(db, { pk: `need#${id}`, id, shelter, type, asked, remaining: asked, claimed: 0, delivered: 0, v: 0, ...extra });
 const get = async (db, pk) => (await db.doc.send(new GetCommand({ TableName: db.table, Key: { pk }, ConsistentRead: true }))).Item;
 
 const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === volunteer && c.lotId === lotId && c.needId === needId && c.qty === qty;
@@ -92,23 +93,24 @@ export async function claim(db, claimId, volunteer, lotId, needId, qty, now = Da
 // The counters to update depend on which shelter the claim points at, so the claim write must also be
 // conditional on needId being what we read; if it moved, read again and retry. (A soak test found this race:
 // without the needId condition a release could credit the OLD shelter's counters after a redirect.)
-async function onClaim(db, claimId, build) {
+async function onClaim(db, claimId, build, allowed = isOpen) {
   for (let attempt = 0; attempt < 10; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, Math.random() * 20 * attempt));
     const c = await get(db, `claim#${claimId}`); if (!c) return { ok: false, reason: 'unknown claim' };
+    if (!allowed(c.state)) break;   // the guard below pins the state we read, so it must be a legal one to leave
     const ops = await build(c);
     if (!ops) return { ok: false, reason: 'unknown claim or need' };
     try { await send(db, ops); return { ok: true }; }
     catch (e) {
       if (!isCancel(e)) throw e;
       const again = await get(db, `claim#${claimId}`);
-      if (!again || again.state !== 'claimed') break;
+      if (!again || !allowed(again.state)) break;
       if (isConflict(e)) return { ok: false, reason: 'busy, try again' };
       // still claimed: it was redirected, or the shelter's record changed under us. Read again and retry.
     }
   }
   const last = await get(db, `claim#${claimId}`);
-  return { ok: false, reason: last && last.state === 'claimed' ? 'busy, try again' : 'not in claimed state' };
+  return { ok: false, reason: last && allowed(last.state) ? 'busy, try again' : 'not in claimed state' };
 }
 
 // Units leave a shelter's in-transit count. If it had cut its request below what was on the road, the request
@@ -123,56 +125,116 @@ const freeNeed = (db, n, q) => {
 };
 
 const withTable = (db, item) => { item.Update.TableName = db.table; return item; };
-const claimGuard = (claimId, c, to) => ({ Update: { TableName: null, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :to', ConditionExpression: '#s = :c AND needId = :n', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':to': to, ':c': 'claimed', ':n': c.needId } } });
+const claimGuard = (claimId, c, to) => ({ Update: { TableName: null, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET #s = :to', ConditionExpression: '#s = :c AND needId = :n', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':to': to, ':c': c.state, ':n': c.needId } } });
 
 export const deliver = (db, claimId) => onClaim(db, claimId, (c) => [
   withTable(db, claimGuard(claimId, c, 'delivered')),
   { Update: { TableName: db.table, Key: { pk: `need#${c.needId}` }, UpdateExpression: 'SET claimed = claimed - :q, delivered = delivered + :q, v = v + :one', ConditionExpression: 'claimed >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
 ]);
 
-export const release = (db, claimId) => onClaim(db, claimId, async (c) => {
+export const release = (db, claimId, allowed = isOpen) => onClaim(db, claimId, async (c) => {
   const need = await get(db, `need#${c.needId}`);
   return need && [
     withTable(db, claimGuard(claimId, c, 'released')),
     { Update: { TableName: db.table, Key: { pk: `lot#${c.lotId}` }, UpdateExpression: 'SET available = available + :q, v = v + :one', ConditionExpression: 'attribute_exists(pk)', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
     freeNeed(db, need, c.qty),
   ];
-});
+}, allowed);
+
+export async function pickup(db, claimId) {
+  const c = await get(db, `claim#${claimId}`);
+  if (c && c.state === 'picked') return { ok: true, duplicate: true };
+  const r = await onClaim(db, claimId, (x) => [withTable(db, claimGuard(claimId, x, 'picked'))], (s) => s === 'claimed');
+  // two taps at once: the other one may have done it
+  return r.ok || (await get(db, `claim#${claimId}`))?.state !== 'picked' ? r : { ok: true, duplicate: true };
+}
+
+export async function receive(db, giftId, point, type, qty) {
+  if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  if (!ITEM_TYPES.includes(type)) return { ok: false, reason: 'unknown item type' };
+  const same = (g) => (g.point === point && g.type === type && g.qty === qty ? { ok: true, duplicate: true, lot: g.lotId } : { ok: false, reason: 'duplicate gift id' });
+  const prior = await get(db, `gift#${giftId}`);
+  if (prior) return same(prior);
+  const id = lotIdFor((await snapshot(db)).filter((i) => i.pk.startsWith('lot#')), point, type);
+  try {
+    await send(db, [
+      { Update: { TableName: db.table, Key: { pk: `lot#${id}` }, UpdateExpression: 'SET id = :id, #p = :p, #t = :t, #n = if_not_exists(#n, :z) + :q, available = if_not_exists(available, :z) + :q, v = if_not_exists(v, :z) + :one' + (db.ttl ? ', #ttl = if_not_exists(#ttl, :ttl)' : ''), ExpressionAttributeNames: { '#p': 'point', '#t': 'type', '#n': 'total', ...(db.ttl ? { '#ttl': 'ttl' } : {}) }, ExpressionAttributeValues: { ':id': id, ':p': point, ':t': type, ':q': qty, ':z': 0, ':one': 1, ...(db.ttl ? { ':ttl': db.ttl } : {}) } } },
+      { Put: { TableName: db.table, Item: { pk: `gift#${giftId}`, id: giftId, lotId: id, point, type, qty }, ConditionExpression: 'attribute_not_exists(pk)' } },
+    ]);
+    return { ok: true, lot: id };
+  } catch (e) {
+    if (!isCancel(e)) throw e;
+    const twin = await get(db, `gift#${giftId}`);
+    return twin ? same(twin) : { ok: false, reason: 'busy, try again' };
+  }
+}
+
+export async function addShelter(db, id, shelter, type, asked, priority, place) {
+  if (!ITEM_TYPES.includes(type)) return { ok: false, reason: 'unknown item type' };
+  const same = (n) => (n.shelter === shelter && n.type === type && n.place === place ? { ok: true, duplicate: true } : { ok: false, reason: 'duplicate shelter id' });
+  const full = { ok: false, reason: `this drive already has ${MAX_SHELTERS} shelter requests` };
+  const prior = await get(db, `need#${id}`);
+  if (prior) return same(prior);
+  const have = (await snapshot(db)).filter((i) => i.pk.startsWith('need#')).length;
+  if (have >= MAX_SHELTERS) return full;
+  try {
+    await send(db, [
+      { Put: { TableName: db.table, Item: { pk: `need#${id}`, id, shelter, type, asked, remaining: asked, claimed: 0, delivered: 0, v: 0, priority, place }, ConditionExpression: 'attribute_not_exists(pk)' } },
+      // The count lives in one item written with the request, so requests arriving together cannot pass the limit.
+      { Update: { TableName: db.table, Key: { pk: 'meta#shelters' }, UpdateExpression: 'SET n = if_not_exists(n, :have) + :one' + (db.ttl ? ', #ttl = if_not_exists(#ttl, :ttl)' : ''), ConditionExpression: 'attribute_not_exists(n) OR n < :max', ...(db.ttl ? { ExpressionAttributeNames: { '#ttl': 'ttl' } } : {}), ExpressionAttributeValues: { ':have': have, ':one': 1, ':max': MAX_SHELTERS, ...(db.ttl ? { ':ttl': db.ttl } : {}) } } },
+    ]);
+    return { ok: true };
+  } catch (e) {
+    if (!isCancel(e)) throw e;
+    const twin = await get(db, `need#${id}`);
+    if (twin) return same(twin);
+    return e.CancellationReasons?.[1]?.Code === 'ConditionalCheckFailed' ? full : { ok: false, reason: 'busy, try again' };
+  }
+}
 
 // Same checks as the in-memory ledger. `claimsToo` is false when the claims could not be read at the same
-// instant as the counters; conservation is still checked, because the counters were read in one transaction.
-function judge(items, claimsToo) {
+// instant as the counters; `whole` is false when not even the counters were one complete picture.
+function judge(items, claimsToo, whole) {
   const problems = []; const s = { lotTotal: 0, available: 0, claimed: 0, delivered: 0 }; const open = new Map();
   for (const v of items) {
     if (v.pk.startsWith('lot#')) { s.lotTotal += v.total; s.available += v.available; if (v.available < 0) problems.push(`${v.pk} negative`); }
     if (v.pk.startsWith('need#')) { s.claimed += v.claimed; s.delivered += v.delivered; if (v.claimed + v.delivered > v.asked) problems.push(`${v.pk} over-claimed`); }
-    if (v.pk.startsWith('claim#') && v.state === 'claimed') open.set(v.needId, (open.get(v.needId) || 0) + v.qty);
+    if (v.pk.startsWith('claim#') && isOpen(v.state)) open.set(v.needId, (open.get(v.needId) || 0) + v.qty);
   }
-  if (s.available + s.claimed + s.delivered !== s.lotTotal) problems.push('units not conserved');
+  if (whole && s.available + s.claimed + s.delivered !== s.lotTotal) problems.push('units not conserved');
   if (claimsToo) for (const v of items) if (v.pk.startsWith('need#') && (open.get(v.id) || 0) !== v.claimed) problems.push(`${v.pk} claims do not add up`);
-  return { ok: problems.length === 0, problems, ...s };
+  // `verified: false` = the records kept changing; only the per-record rules were checked, and nothing is claimed.
+  return { ok: problems.length === 0, verified: whole, problems, ...s };
 }
 
 // A consistent picture while writes are going on. A Query is not a snapshot: it can see half of a claim.
 // So the lot and need counters are read in ONE transaction, before and after reading the claims. Every
 // write bumps a counter's version, so unchanged versions prove nothing moved in between.
 export async function inspect(db) {
-  const all = await snapshot(db);
-  const keys = all.filter((i) => !i.pk.startsWith('claim#')).map((i) => i.pk);
-  if (!keys.length) return { items: all, audit: judge(all, true) };
-  const counters = async () => {
+  const read = async (group) => {
     for (let i = 0; ; i++) {
-      try { return (await db.doc.send(new TransactGetCommand({ TransactItems: keys.map((pk) => ({ Get: { TableName: db.table, Key: { pk } } })) }))).Responses.map((r) => r.Item).filter(Boolean); }
+      try { return (await db.doc.send(new TransactGetCommand({ TransactItems: group.map((pk) => ({ Get: { TableName: db.table, Key: { pk } } })) }))).Responses.map((r) => r.Item).filter(Boolean); }
       catch (e) { if (!(isCancel(e) || isTransient(e)) || i >= 12) throw e; await new Promise((r) => setTimeout(r, Math.random() * 20 * (i + 1))); }
     }
   };
+  const counted = (items) => items.filter((i) => /^(lot|need)#/.test(i.pk)).map((i) => i.pk).sort();
   const mark = (xs) => xs.map((x) => `${x.pk}:${x.v}`).join();
+  let keys = counted(await snapshot(db));
   for (let i = 0; ; i++) {
+    const groups = Array.from({ length: Math.ceil(keys.length / 100) }, (_, g) => keys.slice(100 * g, 100 * g + 100));   // one transaction reads at most 100
+    const counters = async () => (await Promise.all(groups.map(read))).flat();
     const before = await counters();
-    const claims = (await snapshot(db)).filter((x) => x.pk.startsWith('claim#'));
+    const now = await snapshot(db);
     const after = await counters();
-    const still = mark(before) === mark(after);
-    if (still || i >= 3) { const items = [...after, ...claims]; return { items, audit: judge(items, still) }; }
+    const same = counted(now).join() === keys.join();   // nothing was added while we were reading
+    const still = same && mark(before) === mark(after);
+    // Conservation needs every record, read at one instant: unchanged versions, or a single transaction over all of them.
+    const whole = still || (same && groups.length <= 1);
+    if (still || i >= (whole ? 3 : 8)) {
+      const items = [...after, ...now.filter((x) => x.pk.startsWith('claim#'))];
+      return { items, audit: judge(items, still, whole) };
+    }
+    keys = counted(now);
   }
 }
 export const audit = async (db) => (await inspect(db)).audit;
@@ -200,7 +262,7 @@ export async function snapshot(db) {
 export async function reassign(db, claimId, newNeedId, from, tries = 0) {
   const c = await get(db, `claim#${claimId}`), n2 = await get(db, `need#${newNeedId}`);
   if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
-  if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  if (!isOpen(c.state)) return { ok: false, reason: 'claim is not in flight' };
   if (from !== undefined && c.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${c.needId}` };
   if (c.needId === newNeedId) return { ok: false, reason: 'already going there' };
   const n1 = await get(db, `need#${c.needId}`);
@@ -208,7 +270,7 @@ export async function reassign(db, claimId, newNeedId, from, tries = 0) {
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
   try {
     await send(db, [
-      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET needId = :n', ConditionExpression: '#s = :c AND needId = :o', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':n': newNeedId, ':c': 'claimed', ':o': c.needId } } },
+      { Update: { TableName: db.table, Key: { pk: `claim#${claimId}` }, UpdateExpression: 'SET needId = :n', ConditionExpression: '#s = :c AND needId = :o', ExpressionAttributeNames: { '#s': 'state' }, ExpressionAttributeValues: { ':n': newNeedId, ':c': c.state, ':o': c.needId } } },
       freeNeed(db, n1, c.qty),
       { Update: { TableName: db.table, Key: { pk: `need#${newNeedId}` }, UpdateExpression: 'SET claimed = claimed + :q, remaining = remaining - :q, v = v + :one', ConditionExpression: 'remaining >= :q', ExpressionAttributeValues: { ':q': c.qty, ':one': 1 } } },
     ]);
@@ -216,9 +278,9 @@ export async function reassign(db, claimId, newNeedId, from, tries = 0) {
   } catch (e) {
     if (!isCancel(e)) throw e;
     const now = await get(db, `claim#${claimId}`);      // lost a race: say whether the claim moved or the shelter filled up
-    if (from !== undefined && now && now.state === 'claimed' && now.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${now.needId}` };
+    if (from !== undefined && now && isOpen(now.state) && now.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${now.needId}` };
     const old = await get(db, `need#${c.needId}`);
-    if (now && now.state === 'claimed' && now.needId === c.needId && old && old.v !== n1.v && tries < 8) return reassign(db, claimId, newNeedId, from, tries + 1);
+    if (now && isOpen(now.state) && now.needId === c.needId && old && (old.v !== n1.v || now.state !== c.state) && tries < 8) return reassign(db, claimId, newNeedId, from, tries + 1);
     return { ok: false, reason: isConflict(e) ? 'busy, try again' : 'that shelter no longer needs that many' };
   }
 }
@@ -238,6 +300,6 @@ export async function sweep(db, now = Date.now()) {
   const expired = (await snapshot(db)).filter((i) => i.pk.startsWith('claim#') && i.state === 'claimed' && i.expiresAt <= now);
   // One shelter's claims are released in turn (they write the same record); different shelters in parallel.
   const byNeed = Map.groupBy(expired, (c) => c.needId);
-  const counts = await Promise.all([...byNeed.values()].map(async (cs) => { let n = 0; for (const c of cs) if ((await release(db, c.id)).ok) n++; return n; }));
+  const counts = await Promise.all([...byNeed.values()].map(async (cs) => { let n = 0; for (const c of cs) if ((await release(db, c.id, (s) => s === 'claimed')).ok) n++; return n; }));
   return { released: counts.reduce((a, b) => a + b, 0) };
 }

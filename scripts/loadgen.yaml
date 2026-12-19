@@ -1,0 +1,50 @@
+# A temporary load generator, separate from the app: deploy it, run scripts/cloudload.js, delete it.
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Generator:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 300
+      MemorySize: 1024
+      InlineCode: |
+        // Fires `count` requests at the app, `parallel` at a time, and returns what happened. Never invents a result:
+        // anything that is not a clear yes or no is counted as `failed`.
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        exports.handler = async ({ url, sandbox, worker, count, parallel, mode }) => {
+          const out = { granted: 0, refused: 0, failed: 0, throttled: 0, server5xx: 0, ms: [], byOp: {} };
+          const mine = [];
+          const call = async (path, body) => {
+            const t0 = Date.now();
+            for (let i = 0; ; i++) {
+              try {
+                const r = await fetch(url + 'api/' + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sandbox': sandbox }, body: JSON.stringify(body) });
+                if (r.status === 429 && i < 40) { out.throttled++; await sleep(Math.random() * 100 * 2 ** Math.min(i, 5)); continue; }
+                if (r.status >= 500) out.server5xx++;
+                const j = await r.json().catch(() => ({}));
+                out.ms.push(Date.now() - t0);
+                if (r.status !== 200 || j.ok === undefined) out.failed++; else if (j.ok) out.granted++; else out.refused++;
+                return r.status === 200 && j.ok;
+              } catch { if (i >= 5) { out.failed++; return false; } await sleep(Math.random() * 100 * 2 ** i); }
+            }
+          };
+          const one = async (i) => {
+            const id = `w${worker}-${i}`;
+            const x = mode === 'race' ? 0 : Math.random();
+            const op = x < 0.5 ? 'claim' : x < 0.62 ? 'pickup' : x < 0.77 ? 'deliver' : x < 0.87 ? 'release' : x < 0.95 ? 'receive' : 'reassign';
+            out.byOp[op] = (out.byOp[op] || 0) + 1;
+            if (op === 'claim' || (op !== 'receive' && !mine.length)) {
+              const jacket = mode !== 'race' && Math.random() < 0.5;
+              if (await call('claim', { id, volunteer: `v${worker}`, lot: jacket ? 'L3' : 'L1', need: jacket ? 'N3' : 'N1', qty: 1 })) mine.push(id);
+            } else if (op === 'receive') await call('receive', { id: `g${id}`, point: 'GPREC', type: 'blanket', qty: 1 });
+            else {
+              const claim = mine[Math.floor(Math.random() * mine.length)];
+              await call(op, op === 'reassign' ? { claim, need: Math.random() < 0.5 ? 'N2' : 'N1' } : { claim });
+            }
+          };
+          let next = 0;
+          await Promise.all(Array.from({ length: parallel }, async () => { while (next < count) await one(next++); }));
+          return out;
+        };

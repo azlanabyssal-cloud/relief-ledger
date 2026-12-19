@@ -8,16 +8,21 @@
 // This is separation of demo data, NOT security: whoever knows a sandbox id can use it.
 export const SANDBOX_ID = /^[a-z0-9]{8,32}$/;
 const DATA = /^(lot|need|claim)#/;
+// A donation receipt only stops a repeat from counting twice. It lives in its own partition, so page reads never
+// load it, and it always expires.
+const GIFT = /^gift#/;
 const TTL_HOURS = 24;
 
 export function scopeDb(db, sid, gen = '') {
   const base = db.base || db.doc;
   const space = `${sid ? `sbx#${sid}` : 'root'}${gen ? `#g${gen}` : ''}`;
-  const key = (k) => ({ pk: space, sk: k.pk });
+  const home = (pk) => (GIFT.test(pk) ? `${space}#gifts` : space);
+  const key = (k) => ({ pk: home(k.pk), sk: k.pk });
   // Only visitor data expires. The clock is read once, so a retried write is byte-identical (same idempotency
   // token). The pointer expires first and the data much later, so TTL never deletes half of a live ledger.
   const now = Math.floor(Date.now() / 1000);
-  const item = (i) => ({ ...i, pk: space, sk: i.pk, ...(sid ? { ttl: now + TTL_HOURS * 3600 * (i.pk.startsWith('meta#') ? 1 : 8) } : {}) });
+  const expires = (pk) => now + TTL_HOURS * 3600 * (pk.startsWith('meta#') ? 1 : 8);
+  const item = (i) => ({ ...i, pk: home(i.pk), sk: i.pk, ...(sid || GIFT.test(i.pk) ? { ttl: expires(i.pk) } : {}) });
   const back = (i) => { if (!i) return i; const { sk, ...rest } = i; return { ...rest, pk: sk }; };
   const op = (x) => ({ ...x, ...(x.Key ? { Key: key(x.Key) } : {}), ...(x.Item ? { Item: item(x.Item) } : {}) });
   const send = async (cmd) => {
@@ -34,5 +39,6 @@ export function scopeDb(db, sid, gen = '') {
     const r = await base.send(new Cmd(op(input)));
     return r.Item ? { ...r, Item: back(r.Item) } : r;
   };
-  return { ...db, base, doc: { send } };
+  // `ttl`: for items created by an Update, which item() never sees.
+  return { ...db, base, ttl: sid ? expires('') : undefined, doc: { send } };
 }

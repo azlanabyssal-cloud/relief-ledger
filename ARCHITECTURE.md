@@ -7,13 +7,15 @@ Browser page → Lambda Function URL → `src/app.js` → ledger (`src/ledger-dd
 A claim is ONE `TransactWriteItems` call with three conditions: the collection point still has the units, the shelter still wants them, and the claim id is new. If any fails, nothing is written. A claim that already cannot succeed is refused from a consistent read, without a transaction.
 
 ## Data
-One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one visitor's private copy. `sk` is the item: `lot#…`, `need#…`, `claim#…`. Each shelter keeps `asked`, `claimed`, `delivered` and `remaining`. Reset writes a complete new generation and moves one pointer to it, so a claim in flight cannot mix with fresh stock. Visitor copies expire by DynamoDB TTL.
+One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one visitor's private copy. `sk` is the item: `lot#…`, `need#…`, `claim#…`, `gift#…` (one per donation, so a repeat counts once). Each shelter keeps `asked`, `claimed`, `delivered` and `remaining`. Reset writes a complete new generation and moves one pointer to it, so a claim in flight cannot mix with fresh stock. Visitor copies expire by DynamoDB TTL.
 
 ## Around it
+- A claim is `claimed` (promised, expires in 2 hours), `picked` (in hand, never expires), `delivered` or `released`.
 - A scheduled Lambda (every 5 minutes) releases expired claims and reconciles every ledger. It is the only reader that scans the table.
-- CloudWatch alarms: audit failure, throttles, errors. They have no notification target yet, so someone has to look. One structured log line per request, and X-Ray tracing.
+- Four CloudWatch alarms (audit failure, server errors, throttles, function errors) publish to an SNS topic; email needs the `AlertEmail` parameter.
+- GitHub Actions runs the tests, the two-engine comparison, the planted bugs and a small exhaustive check on every push. One structured log line per request, and X-Ray tracing.
 - Reserved concurrency bounds the cost of the public URL.
 - No API Gateway: fewer moving parts, at the price of no usage plans.
 
 ## Not built
-Sign-in for the public demo, a consumer for the DynamoDB stream, push updates, SMS or WhatsApp messages, adding new donations or sites from the page, a "picked up" state, shelter confirmation of delivery, road routing, and any AI step.
+Sign-in for the public demo, a consumer for the DynamoDB stream, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, shelter confirmation of delivery, road routing, and any AI step.

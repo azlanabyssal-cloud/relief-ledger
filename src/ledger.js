@@ -10,7 +10,7 @@ export const needKey = (id) => `need#${id}`;
 export const claimKey = (id) => `claim#${id}`;
 
 export function addLot(store, id, point, type, qty) { store.put(lotKey(id), { id, point, type, available: qty, total: qty, v: 0 }); }
-export function addNeed(store, id, shelter, type, asked) { store.put(needKey(id), { id, shelter, type, asked, claimed: 0, delivered: 0, v: 0 }); }
+export function addNeed(store, id, shelter, type, asked, extra = {}) { store.put(needKey(id), { id, shelter, type, asked, claimed: 0, delivered: 0, v: 0, ...extra }); }
 
 // Volunteer takes `qty` from a lot for a need. Succeeds only if, at the instant of writing, the lot
 // still has the units and the need still wants them. Otherwise nothing changes and the caller gets
@@ -18,6 +18,12 @@ export function addNeed(store, id, shelter, type, asked) { store.put(needKey(id)
 // ttlMs: a volunteer who vanishes must not hold stock forever. Default 2 hours; sweep() hands expired claims back.
 export const sameClaim = (c, volunteer, lotId, needId, qty) => c.volunteer === volunteer && c.lotId === lotId && c.needId === needId && c.qty === qty;
 export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
+// A claim holds stock while it is `claimed` (promised) or `picked` (the volunteer has the items in hand).
+// Only a promise can expire: what is already in someone's car is never handed to another volunteer by a timer.
+export const isOpen = (state) => state === 'claimed' || state === 'picked';
+export const ITEM_TYPES = ['blanket', 'jacket'];
+export const MAX_SHELTERS = 20;
+export const lotIdFor = (lots, point, type) => lots.find((l) => l.point === point && l.type === type)?.id || `L-${point.replace(/\W+/g, '')}-${type}`;
 export function claim(store, claimId, volunteer, lotId, needId, qty, now = Date.now(), ttlMs = CLAIM_TTL_MS) {
   if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
   // Idempotent retry: the same claim id with the same details is the SAME request arriving again (a lost
@@ -37,12 +43,45 @@ export function claim(store, claimId, volunteer, lotId, needId, qty, now = Date.
   return { ok: false, reason: r.failed.startsWith('lot') ? 'lot no longer has that many' : r.failed.startsWith('need') ? 'shelter no longer needs that many' : 'duplicate claim id' };
 }
 
+// The volunteer has the items. From now on the claim does not expire.
+export function pickup(store, claimId) {
+  const c = store.get(claimKey(claimId));
+  if (!c) return { ok: false, reason: 'unknown claim' };
+  if (c.state === 'picked') return { ok: true, duplicate: true };
+  const r = store.transact([{ key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'picked' }) }]);
+  return r.ok ? { ok: true } : { ok: false, reason: 'not in claimed state' };
+}
+
+// A donation arrives at a collection point. The gift id makes a repeat (double tap, lost reply) count once.
+export function receive(store, giftId, point, type, qty) {
+  if (!(qty > 0) || !Number.isInteger(qty)) return { ok: false, reason: 'bad quantity' };
+  if (!ITEM_TYPES.includes(type)) return { ok: false, reason: 'unknown item type' };
+  const prior = store.get(`gift#${giftId}`);
+  if (prior) return prior.point === point && prior.type === type && prior.qty === qty ? { ok: true, duplicate: true, lot: prior.lotId } : { ok: false, reason: 'duplicate gift id' };
+  const id = lotIdFor([...store.items].filter(([k]) => k.startsWith('lot#')).map(([, v]) => v), point, type);
+  store.transact([
+    { key: lotKey(id), check: () => true, apply: (l = { id, point, type, available: 0, total: 0, v: 0 }) => ({ ...l, available: l.available + qty, total: l.total + qty, v: l.v + 1 }) },
+    { key: `gift#${giftId}`, check: (g) => g === undefined, apply: () => ({ id: giftId, lotId: id, point, type, qty }) },
+  ]);
+  return { ok: true, lot: id };
+}
+
+// A new shelter asks for something.
+export function addShelter(store, id, shelter, type, asked, priority, place) {
+  if (!ITEM_TYPES.includes(type)) return { ok: false, reason: 'unknown item type' };
+  const prior = store.get(needKey(id));
+  if (prior) return prior.shelter === shelter && prior.type === type && prior.place === place ? { ok: true, duplicate: true } : { ok: false, reason: 'duplicate shelter id' };
+  if ([...store.items.keys()].filter((k) => k.startsWith('need#')).length >= MAX_SHELTERS) return { ok: false, reason: `this drive already has ${MAX_SHELTERS} shelter requests` };
+  store.put(needKey(id), { id, shelter, type, asked, claimed: 0, delivered: 0, v: 0, priority, place });
+  return { ok: true };
+}
+
 // Delivered: the units leave `claimed` and become `delivered`.
 export function deliver(store, claimId) {
   const c = store.get(claimKey(claimId));
   if (!c) return { ok: false, reason: 'unknown claim' };
   return store.transact([
-    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'delivered' }) },
+    { key: claimKey(claimId), check: (x) => x && isOpen(x.state), apply: (x) => ({ ...x, state: 'delivered' }) },
     { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed - c.qty, delivered: n.delivered + c.qty, v: n.v + 1 }) },
   ]);
 }
@@ -62,7 +101,7 @@ export function release(store, claimId) {
   const c = store.get(claimKey(claimId));
   if (!c) return { ok: false, reason: 'unknown claim' };
   return store.transact([
-    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed', apply: (x) => ({ ...x, state: 'released' }) },
+    { key: claimKey(claimId), check: (x) => x && isOpen(x.state), apply: (x) => ({ ...x, state: 'released' }) },
     { key: lotKey(c.lotId), check: (l) => !!l, apply: (l) => ({ ...l, available: l.available + c.qty, v: l.v + 1 }) },
     { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => freed(n, c.qty) },
   ]);
@@ -74,7 +113,7 @@ export function release(store, claimId) {
 export function reassign(store, claimId, newNeedId, from) {
   const c = store.get(claimKey(claimId)), n2 = store.get(needKey(newNeedId));
   if (!c || !n2) return { ok: false, reason: 'unknown claim or need' };
-  if (c.state !== 'claimed') return { ok: false, reason: 'claim is not in flight' };
+  if (!isOpen(c.state)) return { ok: false, reason: 'claim is not in flight' };
   // Optimistic check: the caller says which shelter it SAW the claim going to. If someone else redirected it
   // first, refuse and tell the truth instead of silently overwriting their decision.
   if (from !== undefined && c.needId !== from) return { ok: false, stale: true, reason: `claim has moved: it now goes to ${c.needId}` };
@@ -82,7 +121,7 @@ export function reassign(store, claimId, newNeedId, from) {
   const n1 = store.get(needKey(c.needId));
   if (n1.type !== n2.type) return { ok: false, reason: 'item types differ' };
   const r = store.transact([
-    { key: claimKey(claimId), check: (x) => x && x.state === 'claimed' && x.needId === c.needId, apply: (x) => ({ ...x, needId: newNeedId }) },
+    { key: claimKey(claimId), check: (x) => x && isOpen(x.state) && x.needId === c.needId, apply: (x) => ({ ...x, needId: newNeedId }) },
     { key: needKey(c.needId), check: (n) => n && n.claimed >= c.qty, apply: (n) => freed(n, c.qty) },
     { key: needKey(newNeedId), check: (n) => n && n.asked - n.claimed - n.delivered >= c.qty, apply: (n) => ({ ...n, claimed: n.claimed + c.qty, v: n.v + 1 }) },
   ]);
@@ -114,7 +153,7 @@ export function audit(store) {
       if (v.claimed < 0 || v.delivered < 0) problems.push(`${k} negative`);
       if (v.claimed + v.delivered > v.asked) problems.push(`${k} over-claimed`);
     }
-    if (k.startsWith('claim#') && v.state === 'claimed') byNeedClaims.set(v.needId, (byNeedClaims.get(v.needId) || 0) + v.qty);
+    if (k.startsWith('claim#') && isOpen(v.state)) byNeedClaims.set(v.needId, (byNeedClaims.get(v.needId) || 0) + v.qty);
   }
   if (sums.available + sums.claimed + sums.delivered !== sums.lotTotal) problems.push('units not conserved');
   for (const [k, v] of store.items) if (k.startsWith('need#') && (byNeedClaims.get(v.id) || 0) !== v.claimed) problems.push(`${k} claims do not add up`);

@@ -18,7 +18,7 @@ Every label and number was checked against the app's code. Check them once more 
 | 1:15 | Lambda console, function overview, Sydney region, Function URL visible | This runs on AWS. One Lambda function serves the page and the API. |
 | 1:23 | DynamoDB, Explore items, Scan with `volunteer` = `Asha` and `state` = `delivered`. Open the item: `needId N2`, `qty 10` | Here is Asha's delivery in DynamoDB. New shelter, N two. State, delivered. |
 | 1:32 | CloudWatch, app log group, Search all log streams, `"refused"` (with quotes). Open the event from this take | Here is the refused tap in CloudWatch. Every saved claim is one DynamoDB transaction. The database itself checks the stock. |
-| 1:43 | App line "Last scheduled audit ... 0 broken", then CloudWatch alarms (three) | A job checks the books every five minutes. Alarms exist, but notify nobody yet. |
+| 1:43 | App line "Last scheduled audit ... 0 broken", then CloudWatch alarms (four) | A job checks the books every five minutes. Four alarms watch for failures. |
 | 1:51 | `docs/aws-mechanisms.txt`: the six PASS lines. Caption: "Live AWS, 19 December. One laptop, at most 200 requests in flight." | On the live app, five hundred claims went for fifty blankets. At most two hundred at once, from my laptop. Exactly fifty got yes. Five more tests like this passed. |
 | 2:07 | `test/unique-ids.test.js`, top comment | Testing broke my app too. On AWS, two copies of my function could make the same claim ID. |
 | 2:16 | Same file, highlight "so they are random" | One person could hear yes and get nothing. Random IDs fixed it. |
@@ -29,7 +29,7 @@ Every label and number was checked against the app's code. Check them once more 
 **Must be true**
 - [ ] The two windows show different volunteers: a load taken in Asha's window does not appear under "You are carrying" in Ravi's.
 - [ ] The header says "Running on DynamoDB".
-- [ ] All three CloudWatch alarms are OK (the throttle alarm fires for a while after a load test), and the audit line says 0 broken.
+- [ ] All four CloudWatch alarms are OK (the throttle alarm fires for a while after a load test), and the audit line says 0 broken.
 
 **Set up**
 - [ ] Two windows in the same browser profile, one ending `?v=Asha`, one `?v=Ravi`, each wider than 600 px.

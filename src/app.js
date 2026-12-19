@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { open, KM } from './backend.js';
 import { plan, greedy } from './planner.js';
 import { verify } from './auth.js';
+import { ITEM_TYPES } from './ledger.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SANDBOX_ID } from './sandbox.js';
 
@@ -22,11 +23,13 @@ const LOTS = [['L1', 'GPREC', 'blanket', 60], ['L2', 'Budhwarpet', 'blanket', 35
 const NEEDS = [['N1', 'Night shelter, Bus stand', 'blanket', 50, 5, 'Bus stand'], ['N2', 'Old-age home, Nandyal Road', 'blanket', 30, 4, 'Nandyal Road'], ['N3', 'Children\'s home, Kallur', 'jacket', 35, 5, 'Kallur'], ['N4', 'Pavement families, Budhwarpet', 'jacket', 25, 3, 'Budhwarpet']];
 const PRIORITY = Object.fromEntries(NEEDS.map((n) => [n[0], n[4]]));
 const WHERE = Object.fromEntries(NEEDS.map((n) => [n[0], KM[n[5]]]));
+// A shelter added from the page carries its own place and priority; older seeded data is looked up by id.
+const whereIs = (n) => KM[n.place] || WHERE[n.id];
 
 async function seed(reset = true) {
   await be.replace(async (to) => {
     for (const [id, pt, type, q] of LOTS) await to.addLot(id, pt, type, q);
-    for (const [id, who, type, q] of NEEDS) await to.addNeed(id, who, type, q);
+    for (const [id, who, type, q, priority, place] of NEEDS) await to.addNeed(id, who, type, q, { priority, place });
   }, !reset);
 }
 
@@ -37,13 +40,13 @@ if (!(await be.snapshot()).lots.length) await seed(false);
 async function state() {
   let s = await be.state();
   if (!s.lots.length) { await seed(false); s = await be.state(); }   // a visitor's data expires after 24 h
-  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: WHERE } };
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, places: Object.keys(KM), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: Object.fromEntries(s.needs.map((n) => [n.id, whereIs(n)])) } };
 }
 
 async function planNow() {
   const s = await be.snapshot();
   const lots = s.lots.map((l) => ({ id: l.id, type: l.type, available: l.available, at: KM[l.point] }));
-  const needs = s.needs.map((n) => ({ id: n.id, type: n.type, remaining: n.remaining, priority: PRIORITY[n.id] || 1, at: WHERE[n.id] }));
+  const needs = s.needs.map((n) => ({ id: n.id, type: n.type, remaining: n.remaining, priority: n.priority || PRIORITY[n.id] || 1, at: whereIs(n) }));
   const p = plan(lots, needs), g = greedy(lots, needs);
   return { plan: p, greedy: { unitKm: g.unitKm, unmetWeighted: g.unmetWeighted } };
 }
@@ -56,8 +59,27 @@ const isId = (x) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(x);
 const isQty = (x) => Number.isInteger(x) && x > 0 && x <= 1_000_000;
 const isName = (x) => x === undefined || (typeof x === 'string' && x.length >= 1 && x.length <= 40);
 
+const isPlace = (x) => typeof x === 'string' && Object.hasOwn(KM, x);
+const isText = (x, max) => typeof x === 'string' && x.trim().length >= 1 && x.length <= max;
+const optionalId = (x) => x === undefined || isId(x);
+const upTo = (x, max) => isQty(x) && x <= max;
+
+// What each route accepts. A rule returns why a body is refused, or nothing.
+const needsClaim = (b) => !isId(b.claim) && 'claim id required';
+const REFUSE = {
+  '/api/claim': (b) => !(optionalId(b.id) && isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))
+    && 'claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters',
+  '/api/pickup': needsClaim, '/api/deliver': needsClaim, '/api/release': needsClaim,
+  '/api/reassign': (b) => !(isId(b.claim) && isId(b.need) && optionalId(b.from)) && 'claim and need ids required',
+  '/api/need': (b) => !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000) && 'need id and asked (whole number >= 0) required',
+  '/api/receive': (b) => !(optionalId(b.id) && isPlace(b.point) && ITEM_TYPES.includes(b.type) && upTo(b.qty, 1000))
+    && 'donation needs a known collection point, an item type and 1 to 1000 items',
+  '/api/shelter': (b) => !(optionalId(b.id) && isText(b.shelter, 40) && ITEM_TYPES.includes(b.type) && isPlace(b.place) && upTo(b.asked, 1000) && upTo(b.priority, 5))
+    && 'shelter needs a name, an item type, a known place, 1 to 1000 items and priority 1 to 5',
+};
+
 const DRIVE = process.env.DRIVE_ID || 'kurnool-2026';
-const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress']);
+const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress', '/api/receive', '/api/shelter']);
 
 // Permission rules (only when AUTH_SECRET is set). Reading the page, the state and the plan is public.
 // Writing needs a valid token for THIS drive. Volunteers claim in their own name (the name comes from the token,
@@ -70,7 +92,7 @@ async function authorize(method, pathname, b, header) {
   if (!who.ok) return { ok: false, code: 401, error: 'sign in required' };
   if (who.drive !== DRIVE) return { ok: false, code: 403, error: 'this token is for another drive' };
   if (COORD_ONLY.has(pathname) && who.role !== 'coordinator') return { ok: false, code: 403, error: 'coordinators only' };
-  if (['/api/deliver', '/api/release', '/api/reassign'].includes(pathname) && who.role !== 'coordinator' && isId(b.claim)) {
+  if (['/api/pickup', '/api/deliver', '/api/release', '/api/reassign'].includes(pathname) && who.role !== 'coordinator' && isId(b.claim)) {
     const c = (await be.snapshot()).claims.find((x) => x.id === b.claim);
     if (c && c.volunteer !== who.sub) return { ok: false, code: 403, error: 'not your claim' };
   }
@@ -92,11 +114,12 @@ async function route(method, pathname, b = {}, authHeader) {
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });
     if (pathname === '/api/seed') { await seed(); return json(200, await state()); }
-    if (pathname === '/api/claim' && !((b.id === undefined || isId(b.id)) && isId(b.lot) && isId(b.need) && isQty(b.qty) && isName(b.volunteer))) return bad('claim needs lot, need (ids), qty (whole number > 0) and an optional volunteer name up to 40 characters');
-    if ((pathname === '/api/deliver' || pathname === '/api/release') && !isId(b.claim)) return bad('claim id required');
-    if (pathname === '/api/reassign' && !(isId(b.claim) && isId(b.need) && (b.from === undefined || isId(b.from)))) return bad('claim and need ids required');
-    if (pathname === '/api/need' && !(isId(b.need) && Number.isInteger(b.asked) && b.asked >= 0 && b.asked <= 1_000_000)) return bad('need id and asked (whole number >= 0) required');
-    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, b.volunteer || 'volunteer', b.lot, b.need, b.qty));
+    const refusal = REFUSE[pathname]?.(b);
+    if (refusal) return bad(refusal);
+    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, (b.volunteer || 'volunteer').toWellFormed(), b.lot, b.need, b.qty));
+    if (pathname === '/api/receive') return json(200, await be.receive(b.id || `g-${randomUUID()}`, b.point, b.type, b.qty));
+    if (pathname === '/api/shelter') return json(200, await be.addShelter(b.id || `N-${randomUUID().slice(0, 8)}`, b.shelter.trim().toWellFormed(), b.type, b.asked, b.priority, b.place));
+    if (pathname === '/api/pickup') return json(200, await be.pickup(b.claim));
     if (pathname === '/api/deliver') return json(200, await be.deliver(b.claim));
     if (pathname === '/api/release') return json(200, await be.release(b.claim));
     if (pathname === '/api/sweep') return json(200, await be.sweep(b.now));
@@ -112,7 +135,7 @@ async function route(method, pathname, b = {}, authHeader) {
     return json(404, { error: 'not found' });
   } catch (e) { return json(500, { error: String(e.message || e) }); }
 }
-const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
+const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
 
 // Observability: every request gets an id (the caller's x-request-id, else a new one), is timed, and writes ONE
@@ -139,7 +162,7 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
-    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route']], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route'], []], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
     Route: ROUTES.has(pathname) ? pathname : 'other', path: pathname.slice(0, 200), method, status: out.code, requestId: id, verdict, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
   return { ...out, headers: { 'x-request-id': id } };
 }

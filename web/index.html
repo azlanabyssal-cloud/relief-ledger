@@ -28,9 +28,12 @@
   button { background:#fff; color:var(--acc); border:1px solid var(--acc); border-radius:20px; padding:9px 14px; font:inherit; cursor:pointer; min-height:40px; } button:hover { background:#f2f8fd; }
   button.go { background:var(--acc); color:#fff; border-color:var(--acc); font-weight:700; } button.go:hover { background:#033160; } button.warn { border-color:#5f6b7a; color:#d5dbdb; background:transparent; } .top button.warn:hover { background:#354150; } main button.warn { border-color:var(--acc); color:var(--acc); } button:disabled { opacity:.5; cursor:default; }
   .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  input[type=text] { background:#fff; color:var(--ink); border:1px solid #879596; border-radius:4px; padding:9px 10px; font:inherit; min-height:40px; min-width:0; flex:1 1 180px; }
+  .vbtns a { align-self:center; font-size:13px; color:var(--acc); }
+  h3 { margin:12px 0 0; font-size:13px; color:var(--mute); } label { font-size:13px; color:var(--mute); display:flex; gap:6px; align-items:center; }
   input[type=number], select { background:#fff; color:var(--ink); border:1px solid #879596; border-radius:4px; padding:9px 10px; font:inherit; min-height:40px; } input[type=number] { width:84px; }
-  .mv { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); } .mv:first-child { border-top:0; }
-  .vbtns { display:flex; gap:8px; flex-shrink:0; } .vbtns button { min-height:44px; min-width:88px; font-size:15px; }
+  .mv { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--line); } .mv:first-child { border-top:0; }
+  .vbtns { display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end; } .vbtns button { min-height:44px; min-width:88px; font-size:15px; }
   .alert { margin-top:10px; padding:10px 12px; border:1px solid #ff9900; border-left-width:5px; border-radius:4px; background:#fffaf0; font-size:14px; }
   .log { max-height:240px; overflow:auto; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; } .log div { padding:4px 0; border-top:1px solid var(--line); } .log div:first-child { border-top:0; }
   .big { font-size:34px; font-weight:800; letter-spacing:-.5px; }
@@ -93,6 +96,28 @@
     <div class="log" id="log"><div class="mute">No claims yet.</div></div>
   </section>
 
+  <section class="full">
+    <h2>Add to the drive</h2>
+    <h3>A donation arrived</h3>
+    <div class="actions">
+      <select id="giftPoint" aria-label="Collection point"></select>
+      <select id="giftType" aria-label="Item"><option value="blanket">blankets</option><option value="jacket">jackets</option></select>
+      <input type="number" id="giftQty" value="20" min="1" max="1000" aria-label="How many arrived">
+      <button id="addGift" class="warn">Add donation</button>
+    </div>
+    <h3>Another shelter is asking</h3>
+    <div class="actions">
+      <input type="text" id="shName" maxlength="40" placeholder="Shelter name" aria-label="Shelter name">
+      <select id="shPlace" aria-label="Near which place"></select>
+      <select id="shType" aria-label="Item needed"><option value="blanket">blankets</option><option value="jacket">jackets</option></select>
+      <input type="number" id="shQty" value="10" min="1" max="1000" aria-label="How many needed">
+      <label>Urgency <select id="shPri"><option value="5">5 (highest)</option><option value="4">4</option><option value="3" selected>3</option><option value="2">2</option><option value="1">1</option></select></label>
+      <button id="addShelter" class="warn">Add shelter</button>
+    </div>
+    <div id="addMsg" aria-live="polite"></div>
+    <h3>Work on this drive from a second phone</h3>
+    <div class="actions"><button id="share" class="warn">Copy drive link</button><span id="shareMsg" class="mute" aria-live="polite"></span></div>
+  </section>
   <section class="full" id="stressPanel">
     <h2>Concurrency test</h2>
     <div class="mute" style="font-size:13px">Many volunteers claim one unit from the same collection point for the same shelter at the same moment. The ledger must grant exactly the units that exist, no more.</div>
@@ -104,7 +129,7 @@
     <div class="proof">
       <div><div class="big">98,096,256</div><div class="mute">moves tried on a small copy of the rules on a laptop, with no miscount. Reset is tested separately.</div></div>
       <div><div class="big">200 → 50</div><div class="mute">200 people ask for 50 items: this app gives out 50. A simple check-then-save tracker gave out all 200.</div></div>
-      <div><div class="big">22 / 22</div><div class="mute">bugs we planted on purpose were all caught by the tests.</div></div>
+      <div><div class="big">34 / 34</div><div class="mute">bugs we planted on purpose were all caught by the tests.</div></div>
       <div class="next"><b>Next, in order</b><ol><li>Sign-in for coordinators, volunteers and shelters</li><li>Alerts when a shelter changes its request</li><li>Pilot with one real drive</li></ol></div>
     </div>
   </section>
@@ -118,8 +143,11 @@ const $ = (s) => document.querySelector(s);
 // ledger answers a repeat instead of taking stock twice.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Each browser gets its own copy of the demo data, so one visitor's reset or claims never touch another's.
-const sandbox = localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
-localStorage.setItem('rl_sandbox', sandbox);
+// A drive link (?drive=…) opens the same copy on another phone. Anyone holding the link can change that copy.
+const params = new URLSearchParams(location.search);
+const linked = /^[a-z0-9]{8,32}$/.test(params.get('drive') || '') ? params.get('drive') : null;
+const sandbox = linked || localStorage.getItem('rl_sandbox') || crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+if (!linked) localStorage.setItem('rl_sandbox', sandbox);
 // While a tap is being saved, the background refresh leaves the buttons alone, so none can be pressed twice.
 async function api(p, body) {
   if (!body) return send(p);
@@ -128,7 +156,8 @@ async function api(p, body) {
 }
 async function send(p, body) {
   if (p === 'claim' && body && !body.id) body = { ...body, id: 'w' + crypto.randomUUID().replace(/-/g, '').slice(0, 24) };
-  const retry = !body || p === 'claim';
+  if ((p === 'receive' || p === 'shelter') && body && !body.id) body = { ...body, id: (p === 'receive' ? 'g' : 'N-') + crypto.randomUUID().replace(/-/g, '').slice(0, p === 'receive' ? 24 : 8) };
+  const retry = !body || p === 'claim' || p === 'receive' || p === 'shelter' || p === 'pickup';
   for (let i = 0; ; i++) {
     try {
       const r = await fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-sandbox': sandbox, ...(body ? { 'content-type': 'application/json' } : {}), ...(localStorage.getItem('rl_token') ? { authorization: 'Bearer ' + localStorage.getItem('rl_token') } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -142,7 +171,13 @@ async function send(p, body) {
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let S = null, lastPlan = null, busy = null, writing = 0, writes = 0;
 // ?v=Asha gives a window its own volunteer name, so two windows can show two volunteers.
-const me = (new URLSearchParams(location.search).get('v') || 'you').slice(0, 40);
+// A phone that opened someone else's drive link gets its own name, so it cannot mistake their loads for its own.
+const guest = linked && linked !== localStorage.getItem('rl_sandbox');
+const helper = guest ? localStorage.getItem('rl_helper') || 'helper-' + crypto.randomUUID().slice(0, 4) : null;
+if (helper) localStorage.setItem('rl_helper', helper);
+const me = (params.get('v') || helper || 'you').slice(0, 40);
+const isOpen = (c) => c.state === 'claimed' || c.state === 'picked';
+const STATE = { claimed: 'on the way', picked: 'picked up', delivered: 'delivered', released: 'cancelled' };
 const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
 const lotName = (id) => S.lots.find((l) => l.id === id)?.point || id;
 const needName = (id) => S.needs.find((n) => n.id === id)?.shelter || id;
@@ -159,25 +194,35 @@ function drawMap() {
   let g = '';
   // A name near an edge grows inwards, so it is never cut off (the labels are large on phones).
   const at = (x) => (x < 130 ? `x="${x - 20}" text-anchor="start"` : x > 510 ? `x="${x + 20}" text-anchor="end"` : `x="${x}" text-anchor="middle"`);
-  // A collection point that shares its spot with a shelter is drawn beside it, so both numbers show.
-  const spot = (id) => { const p = S.where.lots[id], twin = Object.values(S.where.needs).some((q) => q.lat === p.lat && q.lon === p.lon); return { x: X(p) - (twin ? 44 : 0), y: Y(p) }; };
-  const open = S.claims.filter((c) => c.state === 'claimed');
-  for (const c of open) { const A = S.where.lots[c.lotId] && spot(c.lotId), B = S.where.needs[c.needId]; if (A && B) g += `<line x1="${A.x}" y1="${A.y}" x2="${X(B)}" y2="${Y(B)}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
-  for (const l of S.lots) { const p = spot(l.id); const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${p.x - r / 2}" y="${p.y - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/><text ${at(p.x)} y="${p.y + r / 2 + 14}" fill="#16191f" font-size="12">${esc(l.point)}</text><text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
-  for (const n of S.needs) { const p = S.where.needs[n.id]; const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${X(p)}" cy="${Y(p)}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${X(p)}" cy="${Y(p)}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${X(p)}" y="${Y(p) + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text><text ${at(X(p))} y="${Y(p) - 26}" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0])}</text>`; }
+  // Shelters and collection points that share a spot are drawn side by side, so every number shows.
+  const slots = new Map(), at_ = new Map(), crowd = {};
+  for (const [kind, id, p] of [...S.needs.map((n) => ['n', n.id, S.where.needs[n.id]]), ...S.lots.map((l) => ['l', l.id, S.where.lots[l.id]])]) {
+    const k = `${p.lat},${p.lon}`, i = slots.get(k) || 0; slots.set(k, i + 1);
+    const inward = X(p) < 320 ? 1 : -1;
+    crowd[kind + k] = (crowd[kind + k] || 0) + 1;
+    at_.set(kind + id, { x: X(p) + inward * 44 * (i % 5), y: Y(p) + 34 * Math.floor(i / 5), key: kind + k, first: crowd[kind + k] === 1 });
+  }
+  // A name normally sits under its square; if another site is just there, it goes beside the square instead.
+  const under = (p) => [...at_.values()].some((q) => q !== p && Math.abs(q.x - p.x) < 60 && q.y > p.y && q.y - p.y < 50);
+  for (const c of S.claims.filter(isOpen)) { const A = at_.get('l' + c.lotId), B = at_.get('n' + c.needId); if (A && B) g += `<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="${TYPE[S.lots.find((l) => l.id === c.lotId).type]}" stroke-opacity=".55" stroke-width="${1 + Math.min(5, c.qty / 6)}" stroke-dasharray="6 5"></line>`; }
+  for (const l of S.lots) { const p = at_.get('l' + l.id); const r = 14 + 20 * (l.available / (l.total || 1)); g += `<rect x="${p.x - r / 2}" y="${p.y - r / 2}" width="${r}" height="${r}" rx="4" fill="${TYPE[l.type]}" fill-opacity=".85"/>${p.first ? `<text ${under(p) ? `x="${p.x + r / 2 + 6}" y="${p.y + 4}" text-anchor="start"` : `${at(p.x)} y="${p.y + r / 2 + 14}"`} fill="#16191f" font-size="12">${esc(l.point)}</text>` : ''}<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${l.available}</text>`; }
+  for (const n of S.needs) { const p = at_.get('n' + n.id); const done = n.asked ? (n.delivered + n.claimed) / n.asked : 1; g += `<circle cx="${p.x}" cy="${p.y}" r="20" fill="#fff" stroke="${TYPE[n.type]}" stroke-width="3"/><circle cx="${p.x}" cy="${p.y}" r="${4 + 14 * Math.min(1, done)}" fill="${TYPE[n.type]}" fill-opacity=".35"/><text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#16191f" font-size="11" font-weight="700">${n.remaining}</text>${p.first ? `<text ${at(p.x)} y="${p.y - 26}" fill="#16191f" font-size="11">${esc(n.shelter.split(',')[0].slice(0, 18))}${crowd[p.key] > 1 ? ` +${crowd[p.key] - 1}` : ''}</text>` : ''}`; }
   paint('#map', g);
 }
 
 function drawLog() {
   const rows = [];
-  for (const c of S.claims) rows.push(`<div><span class="mute">${esc({ claimed: 'on the way', delivered: 'delivered', released: 'cancelled' }[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${c.state === 'claimed' ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button></span>` : ''}</div>`);
+  for (const c of S.claims) rows.push(`<div><span class="mute">${esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button></span>` : ''}</div>`);
   paint('#log', rows.length ? rows.reverse().slice(0, 40).join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
 // The volunteer's whole job on one phone screen: what I am carrying, then what still needs carrying.
 function drawVolunteer() {
-  const mine = S.claims.filter((c) => c.state === 'claimed' && c.volunteer === me);
-  const runs = mine.map((c) => `<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}</span><span class="vbtns"><button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button></span></div>`).join('');
+  const mine = S.claims.filter((c) => isOpen(c) && c.volunteer === me);
+  const runs = mine.map((c) => {
+    const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}s from ${lotName(c.lotId)} to ${needName(c.needId)}`;
+    return `<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}">Delivered</button><button data-r="${c.id}">Cancel</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}.`)}" target="_blank" rel="noopener">Tell on WhatsApp</a></span></div>`;
+  }).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
     if (!lot || n.remaining <= 0) return '';
@@ -207,10 +252,12 @@ async function load() {
     $('#engine').textContent = S.engine === 'DynamoDB' ? 'Running on DynamoDB' : 'Test mode: no database';
     $('#engine').className = 'engine' + (S.engine === 'DynamoDB' ? '' : ' mem');
     $('#dot').className = 'dot' + (a.ok ? '' : ' bad');
-    paint('#auditState', a.ok ? '<b class="good">Every item is accounted for</b>' : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
+    paint('#auditState', a.ok ? (a.verified === false ? '<b>Counting while loads are moving…</b>' : '<b class="good">Every item is accounted for</b>') : '<b class="badc">Counts do not add up: ' + esc(a.problems.join('; ')) + '</b>');
     paint('#auditNums', `<b>${a.available}</b> in stock + <b>${a.claimed}</b> on the way + <b>${a.delivered}</b> delivered = <b>${a.available + a.claimed + a.delivered}</b> of <b>${a.lotTotal}</b>`);
     paint('#needs', S.needs.map((n) => { const p = (x) => (n.asked ? (100 * x) / n.asked : 0); return `<div class="shelter"><div class="h"><div><b>${esc(n.shelter)}</b><span class="pri">${esc(n.type)}</span></div><div class="num mute"><b style="color:var(--ink)">${n.delivered}</b> delivered · ${n.claimed} on the way · asked for ${n.asked}</div></div><div class="bar"><i class="b-del" style="width:${p(n.delivered)}%"></i><i class="b-clm" style="width:${p(n.claimed)}%"></i></div></div>`; }).join(''));
-    const sel = $('#needPick'); if (!sel.options.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+    const sel = $('#needPick'), picked = sel.value; if (sel.options.length !== S.needs.length) sel.innerHTML = S.needs.map((n) => `<option value="${n.id}">${esc(n.shelter)}</option>`).join('');
+    if (picked && S.needs.some((n) => n.id === picked)) sel.value = picked;
+    for (const box of [$('#giftPoint'), $('#shPlace')]) if (!box.options.length) box.innerHTML = S.places.map((p) => `<option>${esc(p)}</option>`).join('');
     drawMap(); if (!writing && seen === writes) { drawLog(); drawVolunteer(); }   // a reply that crossed a tap is old news
 }
 
@@ -228,7 +275,7 @@ document.addEventListener('click', async (e) => {
   const t = e.target;
   const d = t.dataset;
   const label = t.textContent;
-  if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take)) { t.disabled = true; t.textContent = 'Saving…'; }
+  if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take || d.p)) { t.disabled = true; t.textContent = 'Saving…'; }
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
@@ -237,6 +284,7 @@ document.addEventListener('click', async (e) => {
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Claimed' : 'Refused: ' + (r.reason || r.error); await refresh(); }
+  if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (t.dataset.d) { const r = await api('deliver', { claim: t.dataset.d }); if (!r.ok) say(r); await refresh(); }
   if (t.dataset.r) { const r = await api('release', { claim: t.dataset.r }); if (!r.ok) say(r); await refresh(); }
   if (t.dataset.re) { const [claim, need] = t.dataset.re.split('|'); const r = await api('reassign', { claim, need }); $('#needMsg').innerHTML = r.ok ? '<div class="alert good">Sent to the new shelter. Every item is still accounted for.</div>' : `<div class="alert">${why(r)}</div>`; await refresh(); }
@@ -251,10 +299,32 @@ $('#changeNeed').onclick = async () => {
   const onWay = Math.min(r.surplus, S.needs.find((n) => n.id === id).claimed);
   if (!onWay) { $('#needMsg').innerHTML = `<div class="alert good">${r.surplus} were already delivered. Request set to ${r.applied}.</div>`; return; }
   // The brief's hard case: units are already on the road to a shelter that now wants fewer.
-  const stranded = S.claims.filter((c) => c.state === 'claimed' && c.needId === id);
+  const stranded = S.claims.filter((c) => isOpen(c) && c.needId === id);
   const here = S.needs.find((n) => n.id === id);
   const opts = S.needs.filter((n) => n.id !== id && n.type === here.type && n.remaining > 0).sort((a, b) => b.remaining - a.remaining);
   $('#needMsg').innerHTML = `<div class="alert"><b>${onWay} already on the way</b> to ${esc(here.shelter)}, which now needs fewer.` + (opts.length && stranded.length ? stranded.map((c) => { const o = opts.find((n) => n.remaining >= c.qty); return o ? `<div class="mv"><span>${esc(c.volunteer)} is carrying ${c.qty} units</span><button data-re="${c.id}|${o.id}">Redirect to ${esc(o.shelter)}</button></div>` : `<div class="mute">No shelter can absorb ${c.qty} units right now.</div>`; }).join('') : '<div class="mute">No other shelter currently needs this item.</div>') + '</div>';
+};
+// Adding to the drive: one press, one record, however slow the network is.
+async function add(button, path, body, done) {
+  button.disabled = true;
+  const r = await api(path, body);
+  $('#addMsg').innerHTML = r.ok ? `<div class="alert good">${done}</div>` : `<div class="alert">${why(r)}</div>`;
+  await refresh(); button.disabled = false;
+}
+$('#addGift').onclick = () => {
+  const qty = $('#giftQty').value, point = $('#giftPoint').value, type = $('#giftType').value;
+  if (!/^[1-9]\d{0,2}$|^1000$/.test(qty)) { $('#addMsg').innerHTML = '<div class="alert">Enter 1 to 1000 items.</div>'; return; }
+  add($('#addGift'), 'receive', { point, type, qty: +qty }, `${qty} ${type}s added at ${esc(point)}.`);
+};
+$('#addShelter').onclick = () => {
+  const shelter = $('#shName').value.trim(), asked = $('#shQty').value;
+  if (!shelter || !/^[1-9]\d{0,2}$|^1000$/.test(asked)) { $('#addMsg').innerHTML = '<div class="alert">Give the shelter a name and ask for 1 to 1000 items.</div>'; return; }
+  add($('#addShelter'), 'shelter', { shelter, place: $('#shPlace').value, type: $('#shType').value, asked: +asked, priority: +$('#shPri').value }, `${esc(shelter)} added.`);
+};
+$('#share').onclick = async () => {
+  const link = `${location.origin}${location.pathname}?drive=${sandbox}`;
+  try { await navigator.clipboard.writeText(link); $('#shareMsg').textContent = 'Copied. Anyone with this link can change this drive.'; }
+  catch { $('#shareMsg').textContent = link; }
 };
 $('#stress').onclick = async () => {
   const b = $('#stress'); b.disabled = true; $('#stressOut').textContent = 'Running…';

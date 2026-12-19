@@ -1,0 +1,30 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ['8000:8000']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Tests (both engines, against DynamoDB Local)
+        run: npm test
+        env: { AWS_ACCESS_KEY_ID: local, AWS_SECRET_ACCESS_KEY: local, AWS_REGION: ap-southeast-2 }
+      - name: Same random operations on both engines must agree
+        run: node scripts/differential.js 100 80
+        env: { AWS_ACCESS_KEY_ID: local, AWS_SECRET_ACCESS_KEY: local, AWS_REGION: ap-southeast-2 }
+      - name: Every planted bug must be caught
+        run: node scripts/mutation.js | tee mutation.txt && ! grep -qE 'Survived|not found' mutation.txt
+        env: { AWS_ACCESS_KEY_ID: local, AWS_SECRET_ACCESS_KEY: local, AWS_REGION: ap-southeast-2 }
+      - name: Every reachable state of a small drive
+        run: |
+          node scripts/modelcheck.js 3 2 2
+          PICKUP=1 node scripts/modelcheck.js 3 2 2

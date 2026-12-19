@@ -37,13 +37,16 @@ The brief asks for three things and names one hard part. Where each lives:
 | Show which pickups volunteers claimed | "Who is carrying what", with Delivered and Cancel |
 | **Hard part:** two volunteers claim the same bundle | Concurrency test: 200 at once, exactly the stock that exists is granted |
 | **Hard part:** a shelter's needs change mid-route | "Update request" reports units already on the way that are no longer wanted; one tap redirects them |
+| A drive that keeps moving | "Add to the drive": a donation arrives, another shelter asks (each sent twice still counts once) |
+| A volunteer already on the road | "Picked up": the 2-hour hold no longer applies to that load |
+| Two people, two phones | "Copy drive link" opens the same ledger on both |
 | Suggested stack: Amplify, Lambda, DynamoDB | Lambda + DynamoDB transactions deployed; Amplify not used |
 
 ![Architecture](docs/architecture.svg)
 
 Scaling and roadmap: see [SCALING.md](SCALING.md). Edge cases: [EDGE_CASES.md](EDGE_CASES.md). Customer narrative: [PRFAQ.md](PRFAQ.md). Deploy: [DEPLOY.md](DEPLOY.md).
 
-**On a phone:** the first panel is the volunteer's job: tap **I'll take 10**, then **Delivered** or **Cancel**. Add `?v=Asha` to the address to give a window its own volunteer name.
+**On a phone:** the first panel is the volunteer's job: tap **I'll take 10**, then **Picked up**, **Delivered** or **Cancel**. A claim that is only promised goes back to the shelf after 2 hours; a picked-up load never does. Add `?v=Asha` to the address to give a window its own volunteer name.
 
 **Reset is safe under load:** it writes a complete new copy of the data and moves one pointer to it, so a claim in flight can never mix with fresh stock (`test/reset-race.test.js`).
 
@@ -69,12 +72,12 @@ No Docker? `node src/server.js` runs the same rules on an in-memory store (the p
 - Nothing here uses an AI model to decide stock. (Planned, not built: a language step to read shelters' messy messages, which would only propose a request for a person to confirm.)
 
 ## AWS, honestly
-**Deployed and checked on AWS** (Sydney, `ap-southeast-2`): one Lambda function behind a Function URL, one DynamoDB table, both from `template.yaml` with the SAM CLI. Each ledger write is a single DynamoDB transaction with conditions; transactions cancelled with `TransactionConflict` are retried with jitter. The template also gives least-privilege IAM, 14-day retention for the app's logs, point-in-time recovery, a retained table, an audit job every 5 minutes over every ledger, and CloudWatch alarms on audit failure, throttles and errors (they change state; no notification target is attached yet). The running stack reserves 50 concurrent executions for the app (`MaxConcurrency=50`) to bound the cost of a public URL; the page retries a throttled request with backoff. The URL is public so that judges can open it (`UrlAuth=NONE`), with synthetic data only. No API Gateway, on purpose: one fewer moving part, at the price of no built-in usage plans, which a public production API would need. Amplify, Step Functions, Cognito, SNS and Bedrock are **not used**.
+**Deployed and checked on AWS** (Sydney, `ap-southeast-2`): one Lambda function behind a Function URL, one DynamoDB table, both from `template.yaml` with the SAM CLI. Each ledger write is a single DynamoDB transaction with conditions; transactions cancelled with `TransactionConflict` are retried with jitter. The template also gives least-privilege IAM, 14-day retention for the app's logs, point-in-time recovery, a retained table, an audit job every 5 minutes over every ledger, and four CloudWatch alarms (audit failure, server errors, throttles, function errors) that publish to an SNS topic. Email is sent only if the stack is deployed with `AlertEmail` and that address confirms. The running stack reserves 50 concurrent executions for the app (`MaxConcurrency=50`) to bound the cost of a public URL; the page retries a throttled request with backoff. The URL is public so that judges can open it (`UrlAuth=NONE`), with synthetic data only. No API Gateway, on purpose: one fewer moving part, at the price of no built-in usage plans, which a public production API would need. Amplify, Step Functions, Cognito and Bedrock are **not used**.
 
 ## Feasibility
 - **Cost, estimated not measured:** 10 open tabs, 8 hours a day for 30 days, comes to about US$27 a month at list prices for Sydney (about 4.3 million page refreshes, mostly DynamoDB reads; assumes 100 ms per request at 512 MB). Metrics, logs, traces and data transfer are not included. Push updates instead of 2-second polling are the first saving.
-- **Size:** one page read fetches all collection points and requests in a single transaction, which DynamoDB caps at 100 items. The demo has 8. A larger drive needs batched reads.
-- **Before a real drive:** adding donations and sites, sign-in, shelter confirmation of delivery, a privacy notice and deletion period, and one coordinator who will try it.
+- **Size:** DynamoDB reads at most 100 items in one consistent transaction. Larger drives are read in groups of 100, checked by version before and after (tested with 240 items). The page itself allows 20 shelter requests.
+- **Before a real drive:** sign-in, shelter confirmation of delivery, collection points outside the built-in list of places, a privacy notice and deletion period, and one coordinator who will try it.
 - **Why no queue for claims?** A volunteer needs yes or no at once, and the stock check is one database call.
 
 ## Limits

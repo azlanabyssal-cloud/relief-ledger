@@ -15,7 +15,7 @@ const strip = ({ v, expiresAt, pk, ...r }) => canon(r);          // v and expire
 const norm = (xs) => xs.map(strip).sort((p, q) => JSON.stringify(p).localeCompare(JSON.stringify(q)));
 // Compared: the verdict and the numbers. Not compared: the wording of a refusal reason (the two engines
 // phrase a few refusals differently, which changes no state).
-const shape = (r) => (r && typeof r === 'object' ? { ok: r.ok, applied: r.applied, surplus: r.surplus, released: r.released } : r);
+const shape = (r) => (r && typeof r === 'object' ? { ok: r.ok, applied: r.applied, surplus: r.surplus, released: r.released, lot: r.lot, duplicate: r.duplicate } : r);
 
 let checked = 0, mismatches = 0;
 for (let s = 0; s < SEQ; s++) {
@@ -26,7 +26,10 @@ for (let s = 0; s < SEQ; s++) {
   const ids = ['c0', 'c1', 'c2', 'c3', 'c4'];
   for (let k = 0; k < OPS; k++) {
     const x = rnd(); let name, args;
-    if (x < 0.40) { name = 'claim'; args = [pick(ids), 'v', pick(['L0', 'L1', 'L2', 'LX']), pick(['N0', 'N1', 'N2', 'NX']), pick([0, 1, 1, 2, 3, 7, 1.5]), 0, k % 3 === 0 ? 1 : 1e12]; }
+    if (x < 0.06) { name = 'pickup'; args = [pick(ids)]; }
+    else if (x < 0.09) { name = 'receive'; args = [pick(['g0', 'g1', 'g2', 'g3']), pick(['P', 'Q']), pick(['blanket', 'jacket', 'tent']), pick([0, 1, 3])]; }
+    else if (x < 0.11) { name = 'addShelter'; args = [pick(['N0', 'N7', 'N8']), 'S', pick(['blanket', 'jacket', 'tent']), 3, 2, 'Q']; }
+    else if (x < 0.40) { name = 'claim'; args = [pick(ids), 'v', pick(['L0', 'L1', 'L2', 'LX']), pick(['N0', 'N1', 'N2', 'NX']), pick([0, 1, 1, 2, 3, 7, 1.5]), 0, k % 3 === 0 ? 1 : 1e12]; }
     else if (x < 0.55) { name = 'deliver'; args = [pick(ids)]; }
     else if (x < 0.68) { name = 'release'; args = [pick(ids)]; }
     else if (x < 0.82) { name = 'reassign'; args = [pick(ids), pick(['N0', 'N1', 'N2', 'NX'])]; }
@@ -36,7 +39,8 @@ for (let s = 0; s < SEQ; s++) {
     checked++;
     if (JSON.stringify(rm) !== JSON.stringify(rd)) { mismatches++; if (mismatches <= 3) console.log('MISMATCH result', s, k, name, JSON.stringify(args), JSON.stringify(rm), JSON.stringify(rd)); }
   }
-  const sm = norm([...m.items.values()]), sd = norm(await ddb.snapshot(db));
+  // donation receipts are kept apart from the ledger records on DynamoDB; their effect is compared through the results and lots
+  const sm = norm([...m.items].filter(([key]) => !key.startsWith('gift#')).map(([, v]) => v)), sd = norm(await ddb.snapshot(db));
   // the DynamoDB engine also keeps `remaining` (a counter the in-memory engine derives); drop it for comparison
   const sd2 = sd.map(({ remaining, ...r }) => canon(r));
   if (JSON.stringify(sm) !== JSON.stringify(sd2)) { mismatches++; if (mismatches <= 3) console.log('MISMATCH state in sequence', s, '\n', JSON.stringify(sm).slice(0, 400), '\n', JSON.stringify(sd2).slice(0, 400)); }
