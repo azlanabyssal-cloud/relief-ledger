@@ -25,12 +25,12 @@ Asking volunteers to be careful does not stop a double promise. These three thin
 ## Customer FAQ
 **Does it replace WhatsApp?** No. The group chat stays. A volunteer can tap "Share on WhatsApp" to post a load and the drive link there.
 **What if a shelter cuts its request mid-route?** The ledger never takes items from a volunteer who is on the way. It reports the extra items. It offers a redirect if another shelter needs that item and can take the whole load (built).
-**What does a coordinator not get yet?** Sign-in on the public demo, SMS or WhatsApp notifications, and a way to set up their own drive. (The volunteer phone view and the 2-hour hold are built.)
+**What does a coordinator not get yet?** Sign-in on the public demo, SMS or WhatsApp messages (a browser notification exists; it is untested on a physical phone), and a way to set up their own drive. (The volunteer phone view and the 2-hour hold are built.)
 
 ## Internal FAQ (the hard questions)
 **Why will this matter in 2027 and beyond?** Winter drives are seasonal. We expect flood relief, food banks and school-kit drives to have the same problem: two people claim the same thing. The counting rules do not depend on the item. This build accepts blankets and jackets; adding a type is a small code change. *(Reasoned, not yet validated with a second use case.)*
 **Why DynamoDB and not a SQL database?** A claim must check the stock, the shelter's request and the claim id, and write them in one step. A DynamoDB transaction does this, is billed per request, and leaves no server to patch. A SQL database could also do the check. Between drives some costs remain: alarms, the 5-minute audit job, logs, metrics and stored data.
-**What is the cost on AWS?** Estimated, not measured: about US$1 for a drive of 20 phones over 4 hours (arithmetic in the README). Lambda and DynamoDB bill per request. The four alarms cost about US$0.40 a month even when nobody uses the app.
+**What is the cost on AWS?** Estimated, not measured: about US$1 for a drive of 20 phones over 4 hours (arithmetic in the README). Lambda and DynamoDB bill per request. The five alarms cost about US$0.50 a month even when nobody uses the app.
 **What is not proven?** Real shelter data, real users, delivery actually reaching the shelter, and traffic from outside the AWS region at scale. Planner savings are on synthetic drives.
 **What would we build next, in order?** (1) a shelter role on the signed-in stack, so that only the shelter can confirm receipt (the button exists), (2) an alert when a shelter changes its request, (3) a pilot with one real drive, (4) your own drive with your own places. Donations and new shelter requests are built.
 **What did we decide not to build?** A route optimiser over real roads (straight-line km is enough to rank plans), and any AI step in the counting path. Code decides; a model may later read messy donation messages, but never moves stock.

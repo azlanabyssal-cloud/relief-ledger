@@ -140,7 +140,29 @@ function drawVolunteer() {
   }).join('') || '<div class="mute">Every shelter request is on the way or delivered.</div>';
   const first = mine.map((c) => S.needs.find((n) => n.id === c.needId)).find((n) => n && !extra(n) && (n.wanted ?? n.asked) > 0);
   const demo = first && !$('#reset').hidden ? `<div class="actions"><button data-cut="${first.id}">Demo: now the shelter needs none</button></div>` : '';
-  paint('#myRuns', runs + demo); paint('#jobs', jobs);
+  paint('#myRuns', runs + alertOffer(mine) + demo); paint('#jobs', jobs);
+}
+
+// A phone alert when a load is redirected while this page is closed. Offered only while carrying something.
+let alerted = null;   // the name this phone is registered for
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function alertOffer(mine) {
+  if (!mine.length || !canPush || !S.pushKey) return '';
+  if (alerted === me) return '<div class="alert good">This phone will be alerted if your load is redirected, even with the page closed.</div>';
+  return '<div class="actions"><button data-alert="1">Alert this phone if my load is redirected</button></div>';
+}
+async function alertMe() {
+  const fail = (why) => { $('#volMsg').innerHTML = `<div class="alert">No alerts on this phone: ${why}. Keep this page open instead.</div>`; };
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') return fail('notifications are blocked');
+    await navigator.serviceWorker.register('/sw.js?open=' + encodeURIComponent(`/?drive=${sandbox}&v=${encodeURIComponent(me)}`));
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(S.pushKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const r = await api('subscribe', { volunteer: me, endpoint: sub.endpoint });
+    if (!r.ok) return fail(why(r));
+    alerted = me; painted.clear(); drawVolunteer();
+  } catch (e) { fail(esc(e.message)); }
 }
 
 // A refresh asked for while one is running waits, then reads again, so the screen never shows the older answer.
@@ -213,6 +235,7 @@ document.addEventListener('click', async (e) => {
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Taken' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) $('#planNote').innerHTML = `<div class="alert">Not taken: ${why(r)}. Press Plan deliveries again.</div>`; await refresh(); }
+  if (d.alert) { t.disabled = true; t.textContent = 'Setting up alerts… this can take half a minute'; await alertMe(); if (t.isConnected) { t.disabled = false; t.textContent = label; } return; }
   if (d.cut) { $('#needPick').value = d.cut; $('#needQty').value = 0; await $('#changeNeed').onclick(); $('#offers').scrollIntoView({ block: 'center' }); }
   if (d.ack) { const [claim, need] = d.ack.split('|'); const told = JSON.parse(localStorage.getItem('rl_told') || '{}'); told[claim] = need; localStorage.setItem('rl_told', JSON.stringify(told)); painted.delete('#myRuns'); drawVolunteer(); }
   if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }

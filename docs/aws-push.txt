@@ -1,0 +1,21 @@
+# node scripts/prove-push.mjs <live demo url>   (20 Dec 2026, ap-southeast-2, headless Chrome on a Mac in India; five runs in a row)
+-- run 1
+PASS  Asha took 10, asked to be alerted (registered in 29 s), and closed the page
+PASS  redirect to notification on the phone: 2.9 s
+      "Your drop may have changed | Open Relief Ledger before you go on."
+-- run 2
+PASS  Asha took 10, asked to be alerted (registered in 5 s), and closed the page
+PASS  redirect to notification on the phone: 0.8 s
+      "Your drop may have changed | Open Relief Ledger before you go on."
+-- run 3
+PASS  Asha took 10, asked to be alerted (registered in 5 s), and closed the page
+PASS  redirect to notification on the phone: 1.3 s
+      "Your drop may have changed | Open Relief Ledger before you go on."
+-- run 4
+PASS  Asha took 10, asked to be alerted (registered in 30 s), and closed the page
+PASS  redirect to notification on the phone: 1.1 s
+      "Your drop may have changed | Open Relief Ledger before you go on."
+-- run 5
+PASS  Asha took 10, asked to be alerted (registered in 31 s), and closed the page
+PASS  redirect to notification on the phone: 0.8 s
+      "Your drop may have changed | Open Relief Ledger before you go on."

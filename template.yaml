@@ -159,7 +159,11 @@ Resources:
 
   NoticeQueue:
     Type: AWS::SQS::Queue
-    Properties: { MessageRetentionPeriod: 86400, SqsManagedSseEnabled: true }
+    Properties:
+      MessageRetentionPeriod: 86400
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 120
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt NoticeDeadLetters.Arn, maxReceiveCount: 3 }
 
   RedirectRule:
     Type: AWS::Events::Rule
@@ -197,6 +201,46 @@ Resources:
             Action: sqs:SendMessage
             Resource: !GetAtt NoticeQueue.Arn
             Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt RedirectRule.Arn } }
+
+  # The sender that subscribes to the redirect event: a phone notification for the volunteer who asked for one.
+  PushFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/push-job.handler
+      Environment: { Variables: { TABLE: !Ref Table } }
+      LoggingConfig: { LogGroup: !Ref PushLogs }
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt Table.Arn
+      Events:
+        Notices:
+          Type: SQS
+          Properties: { Queue: !GetAtt NoticeQueue.Arn, BatchSize: 5, FunctionResponseTypes: [ReportBatchItemFailures] }
+
+  PushLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-push
+      RetentionInDays: 14
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A redirect notice could not be published or delivered. A driver may not know their drop changed.
+      AlarmActions: [!Ref Alerts]
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt NoticeDeadLetters.QueueName }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
 
   Alerts:
     Type: AWS::SNS::Topic

@@ -12,7 +12,7 @@ One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one vi
 ## Around it
 - A claim is `claimed` (promised, expires in 2 hours), `picked` (in hand, never expires), `delivered` or `released`.
 - A scheduled Lambda (every 5 minutes) releases expired claims and reconciles every ledger. It is the only reader that scans the table.
-- Four CloudWatch alarms (audit failure, server errors, throttles, function errors) publish to an SNS topic; email needs the `AlertEmail` parameter.
+- Five CloudWatch alarms (audit failure, server errors, throttles, function errors, undelivered notices) publish to an SNS topic; email needs the `AlertEmail` parameter.
 - GitHub Actions runs the tests, the two-engine comparison, the planted bugs and a small exhaustive check on every push. One structured log line per request, and X-Ray tracing.
 - Reserved concurrency bounds the cost of the public URL.
 - The public demo has no API Gateway: fewer moving parts.

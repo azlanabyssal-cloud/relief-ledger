@@ -8,15 +8,20 @@ import { verify } from './auth.js';
 import { ITEM_TYPES } from './ledger.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SANDBOX_ID } from './sandbox.js';
+import { connect } from './ledger-ddb.js';
+import { pushStore, memPushStore } from './push-store.js';
+import { isPushEndpoint } from './push.js';
 
 const root = await open();
+const alerts = process.env.TABLE || process.env.DDB_ENDPOINT ? pushStore(connect()) : memPushStore();
+const driveOf = new AsyncLocalStorage();   // whose ledger this request is on, as the notice sender names it
 const current = new AsyncLocalStorage();   // which visitor's data this request works on
 export const be = new Proxy({}, { get: (_, k) => (current.getStore() || root)[k] });
 const seeded = new Set();
 const MAX_SANDBOXES = Number(process.env.MAX_SANDBOXES_PER_DAY) || 500;
 console.log(`Relief Ledger backend: ${be.name}`);
 const asset = (name) => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
-const page = asset('index.html'), script = asset('app.js'), signin = asset('signin.js');
+const page = asset('index.html'), script = asset('app.js'), signin = asset('signin.js'), worker = asset('sw.js');
 // With sign-in on, the same script file also carries the sign-in screen and the two public ids it needs.
 const scriptFor = () => (process.env.SIGN_IN !== 'cognito' ? script : `window.RL_AUTH = ${JSON.stringify({ clientId: process.env.CLIENT_ID, endpoint: `https://cognito-idp.${process.env.AWS_REGION}.amazonaws.com/` })};\n${signin}\n${script}`);
 
@@ -50,7 +55,7 @@ const recent = (claims) => {
 async function state() {
   let s = await be.state();
   if (!s.lots.length) { await seed(false); s = await be.state(); }   // a visitor's data expires after 24 h
-  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, claims: recent(s.claims), places: Object.keys(KM), where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: Object.fromEntries(s.needs.map((n) => [n.id, whereIs(n)])) } };
+  return { engine: be.name, publicDemo: process.env.PUBLIC_DEMO === '1', sandboxed: Boolean(current.getStore()), lastAudit: await root.lastAudit(), ...s, claims: recent(s.claims), places: Object.keys(KM), pushKey: (await alerts.keys()).pub, where: { lots: Object.fromEntries(s.lots.map((l) => [l.id, KM[l.point]])), needs: Object.fromEntries(s.needs.map((n) => [n.id, whereIs(n)])) } };
 }
 
 async function planNow() {
@@ -130,13 +135,21 @@ async function route(method, pathname, b = {}, authHeader, identity) {
     if (open_ && !az.who && pathname === '/api/seed' && !current.getStore()) return json(403, { ok: false, error: 'the shared demo data cannot be reset from the public link' });
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
     if (method === 'GET' && pathname === '/app.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: scriptFor() };
+    if (method === 'GET' && pathname === '/sw.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: worker };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });
     if (pathname === '/api/seed') { await seed(); return json(200, await state()); }
+    if (pathname === '/api/claim' && b.volunteer === undefined) b = { ...b, volunteer: 'volunteer' };
+    if (pathname === '/api/subscribe') {
+      const name = az.who ? az.who.sub : b.volunteer;
+      if (!isText(name, 40) || !isPushEndpoint(b.endpoint)) return bad('subscribe needs a volunteer name and a browser push address');
+      await alerts.save(driveOf.getStore() || 'root', name.toWellFormed(), b.endpoint);
+      return json(200, { ok: true });
+    }
     const refusal = REFUSE[pathname]?.(b);
     if (refusal) return bad(refusal);
-    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, (b.volunteer || 'volunteer').toWellFormed(), b.lot, b.need, b.qty));
+    if (pathname === '/api/claim') return json(200, await be.claim(b.id || `c-${randomUUID()}`, b.volunteer.toWellFormed(), b.lot, b.need, b.qty));
     if (pathname === '/api/receive') return json(200, await be.receive(b.id || `g-${randomUUID()}`, b.point, b.type, b.qty));
     if (pathname === '/api/shelter') return json(200, await be.addShelter(b.id || `N-${randomUUID().slice(0, 8)}`, b.shelter.trim().toWellFormed(), b.type, b.asked, b.priority, b.place));
     if (pathname === '/api/confirm') return json(200, await be.confirm(b.claim));
@@ -156,7 +169,7 @@ async function route(method, pathname, b = {}, authHeader, identity) {
     return json(404, { error: 'not found' });
   } catch (e) { return failure(e); }
 }
-const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'confirm', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress'].map((r) => `/api/${r}`));
+const ROUTES = new Set(['state', 'plan', 'seed', 'claim', 'confirm', 'pickup', 'receive', 'shelter', 'deliver', 'release', 'sweep', 'reassign', 'need', 'stress', 'subscribe'].map((r) => `/api/${r}`));
 // The cause goes to the log, never to the visitor.
 const failure = (e) => ({ ...json(500, { ok: false, reason: 'server error, try again', error: 'server error' }), cause: `${e?.name}: ${e?.message}`.slice(0, 300) });
 const json = (code, body) => ({ code, type: 'application/json', body: JSON.stringify(body) });
@@ -181,7 +194,7 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
         mine = ledger; await current.run(ledger, async () => { if (!(await be.snapshot()).lots.length) await seed(false); }); seeded.add(sid);
       }   // over the limit: they see the shared ledger, so the page still works
     }
-    out = mine ? await current.run(mine, () => route(method, pathname, b, authHeader, identity)) : await route(method, pathname, b, authHeader, identity);
+    out = mine ? await driveOf.run(`sbx#${sid}`, () => current.run(mine, () => route(method, pathname, b, authHeader, identity))) : await route(method, pathname, b, authHeader, identity);
   } catch (e) { out = failure(e); }
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }

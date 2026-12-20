@@ -19,6 +19,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
       PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
       AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
@@ -138,6 +139,131 @@ Resources:
       Threshold: 0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: breaching   # a silent audit job is also a failure
+
+  # Redirect notices come off the table's change stream, so the request path does not wait for them. For a batch that
+  # keeps failing, its shard and sequence range go to a dead-letter queue, to replay within the stream's 24 hours. Whatever should tell a driver subscribes to the event; here it lands on a queue.
+  NoticeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/notice-job.handler
+      LoggingConfig: { LogGroup: !Ref NoticeLogs }
+      Environment:
+        Variables:
+          EVENT_SOURCE: !Sub ${AWS::StackName}
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt NoticeDeadLetters.Arn
+      Events:
+        Changes:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt Table.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 25
+            MaximumRetryAttempts: 5
+            BisectBatchOnFunctionError: true
+            DestinationConfig: { OnFailure: { Destination: !GetAtt NoticeDeadLetters.Arn } }
+            FilterCriteria:
+              Filters: [{ Pattern: '{"eventName":["MODIFY"],"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"claim#"}]}}}}' }]
+
+  NoticeLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-notice
+      RetentionInDays: 14
+
+  NoticeQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 86400
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 120
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt NoticeDeadLetters.Arn, maxReceiveCount: 3 }
+
+  RedirectRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventPattern:
+        source: [!Sub '${AWS::StackName}']
+        detail-type: [ClaimRedirected]
+      Targets: [{ Id: notices, Arn: !GetAtt NoticeQueue.Arn, DeadLetterConfig: { Arn: !GetAtt NoticeDeadLetters.Arn } }]
+
+  NoticeDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true }
+
+  NoticeDeadLettersPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref NoticeDeadLetters]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt NoticeDeadLetters.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt RedirectRule.Arn } }
+
+  NoticeQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref NoticeQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt NoticeQueue.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt RedirectRule.Arn } }
+
+  # The sender that subscribes to the redirect event: a phone notification for the volunteer who asked for one.
+  PushFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/push-job.handler
+      Environment: { Variables: { TABLE: !Ref Table } }
+      LoggingConfig: { LogGroup: !Ref PushLogs }
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt Table.Arn
+      Events:
+        Notices:
+          Type: SQS
+          Properties: { Queue: !GetAtt NoticeQueue.Arn, BatchSize: 5, FunctionResponseTypes: [ReportBatchItemFailures] }
+
+  PushLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-push
+      RetentionInDays: 14
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A redirect notice could not be published or delivered. A driver may not know their drop changed.
+      AlarmActions: [!Ref Alerts]
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt NoticeDeadLetters.QueueName }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
 
 Outputs:
   Url:

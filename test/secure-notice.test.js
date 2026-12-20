@@ -44,7 +44,7 @@ test('only a change of shelter becomes a ClaimRedirected event, and a rejected e
   const same = { eventName: 'MODIFY', dynamodb: { OldImage: image('N1'), NewImage: image('N1') } };
   const [e, ...rest] = redirects([same, { eventName: 'INSERT', dynamodb: { NewImage: image('N1') } }, moved], 's');
   assert.equal(rest.length, 0);
-  assert.deepEqual(JSON.parse(e.Detail), { claim: 'c1', volunteer: 'Asha', qty: 10, from: 'N1', to: 'N2' });
+  assert.deepEqual(JSON.parse(e.Detail), { drive: 'root', claim: 'c1', volunteer: 'Asha', qty: 10, from: 'N1', to: 'N2' });
   await assert.rejects(forward({ Records: [moved] }, async () => ({ FailedEntryCount: 1 })));
   // as Lambda calls it (event, context, callback): the callback must never be mistaken for the sender
   assert.deepEqual(await handler({ Records: [] }, {}, () => assert.fail('callback used as sender')), { redirected: 0 });

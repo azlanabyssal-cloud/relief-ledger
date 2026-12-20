@@ -7,7 +7,7 @@
 3. Set a billing alarm or budget (Billing > Budgets) so the demo cannot surprise you.
 4. Run: `scripts/deploy.sh` (default region `ap-southeast-2`, reserved concurrency 50). A brand-new AWS account allows only 10 concurrent Lambdas: ask for an increase first, or deploy with `MaxConcurrency=0`.
 
-It validates the template, builds, deploys (Lambda, Function URL, DynamoDB table, audit job, four CloudWatch alarms, SNS topic), prints the live URL, smoke-tests it, and runs `scripts/loadtest.js` against the real deployment, saving the table to a new dated file in `docs/`.
+It validates the template, builds, deploys (Lambda, Function URL, DynamoDB table, audit job, five CloudWatch alarms, SNS topic), prints the live URL, smoke-tests it, and runs `scripts/loadtest.js` against the real deployment, saving the table to a new dated file in `docs/`.
 
 ## After judging
 `sam delete --stack-name relief-ledger --region ap-southeast-2 --no-prompts` removes everything except the DynamoDB table (retained on purpose); delete that in the console if the data is no longer needed.

@@ -7,7 +7,7 @@ export function redirects(records, source) {
   return records.flatMap((r) => {
     const was = r.dynamodb?.OldImage, now = r.dynamodb?.NewImage;
     if (r.eventName !== 'MODIFY' || !text(now?.sk ?? now?.pk)?.startsWith('claim#') || !text(was?.needId) || text(was.needId) === text(now.needId)) return [];
-    return [{ Source: source, DetailType: 'ClaimRedirected', Detail: JSON.stringify({ claim: text(now.sk ?? now.pk).slice(6), volunteer: text(now.volunteer), qty: num(now.qty), from: text(was.needId), to: text(now.needId) }) }];
+    return [{ Source: source, DetailType: 'ClaimRedirected', Detail: JSON.stringify({ drive: String(text(now.pk) ?? 'root').split('#g')[0], claim: text(now.sk ?? now.pk).slice(6), volunteer: text(now.volunteer), qty: num(now.qty), from: text(was.needId), to: text(now.needId) }) }];
   });
 }
 

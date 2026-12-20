@@ -8,6 +8,7 @@ The collection points, shelters and priorities are invented. You can type two th
 | Loads on the shared ledger (used only when a browser sends no drive id, or past the daily limit) | Same table | Anyone using the public link | Until the table is deleted |
 | Volunteer name on a redirect notice | SQS, Sydney | The AWS account owner | 1 day; up to 14 days if delivery failed |
 | Signed-in stack only: username, password hash, group | Cognito, Sydney | The AWS account owner | Until the user pool is deleted |
+| Only if you tap the alert button: your browser's push address, with your name | DynamoDB, Sydney. The push service (Google, Mozilla, Apple or Microsoft) delivers an empty message | The AWS account owner | 1 day |
 | Request logs: route, result, timing, request id. No names | CloudWatch | The AWS account owner | 14 days |
 
 Use a first name or a nickname. Do not type phone numbers or anything about another person.
