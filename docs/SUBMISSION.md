@@ -20,6 +20,8 @@
 
 **AI tools.** Built with Claude Code (Anthropic): it wrote much of the code, tests and documents under my direction, and separate AI reviewers attacked them.
 
+**Demo video (1:45).** https://youtu.be/dJWPA2pL_y8
+
 **Live demo.** https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/
 
 **Repository.** https://github.com/azlanabyssal-cloud/relief-ledger
