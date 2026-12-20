@@ -25,7 +25,7 @@ Asking volunteers to be careful does not stop a double promise. These three thin
 ## Customer FAQ
 **Does it replace WhatsApp?** No. The group chat stays. A volunteer can tap "Share on WhatsApp" to post a load and the drive link there.
 **What if a shelter cuts its request mid-route?** The ledger never takes items from a volunteer who is on the way. It reports the extra items. It offers a redirect if another shelter needs that item and can take the whole load (built).
-**What does a coordinator not get yet?** Sign-in on the public demo, SMS or WhatsApp messages (a browser notification exists; it is untested on a physical phone), and a way to set up their own drive. (The volunteer phone view and the 2-hour hold are built.)
+**What does a coordinator not get yet?** Sign-in on the public demo, SMS or WhatsApp messages (a browser notification exists; checked by hand on one Android phone, not on iPhone), and a way to set up their own drive. (The volunteer phone view and the 2-hour hold are built.)
 
 ## Internal FAQ (the hard questions)
 **Why will this matter in 2027 and beyond?** Winter drives are seasonal. We expect flood relief, food banks and school-kit drives to have the same problem: two people claim the same thing. The counting rules do not depend on the item. This build accepts blankets and jackets; adding a type is a small code change. *(Reasoned, not yet validated with a second use case.)*
