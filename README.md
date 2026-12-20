@@ -63,7 +63,7 @@ A separate check on the live deployment replayed 40 small concurrent histories (
 ## Run it locally
 1. `npm install`
 2. `node src/server.js`, then open http://localhost:3000. This runs the same rules on an in-memory store and needs nothing else. For real DynamoDB transactions, first run `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`, then start with `DDB_ENDPOINT=http://localhost:8000 node src/server.js`.
-3. Follow the three steps above on http://localhost:3000. Locally, **Run test** fires 200 claims at once: expect exactly 50 to win and 150 to be refused.
+3. Follow the four steps above on http://localhost:3000. Then tap **Reset demo data** twice and press **Run test**: 200 claims fire at once; expect exactly 50 to win and 150 to be refused.
 On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 113 tests; every push also runs them in GitHub Actions. Locally, the DynamoDB tests are skipped if DynamoDB Local is not running.
 
 ## How it works
