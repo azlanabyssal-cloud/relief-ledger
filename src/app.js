@@ -184,7 +184,7 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }
   if (pathname.startsWith('/api/')) logger(JSON.stringify({
-    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [['Route'], []], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: process.env.METRIC_NS || 'ReliefLedger', Dimensions: [['Route'], []], Metrics: [{ Name: 'LatencyMs', Unit: 'Milliseconds' }, { Name: 'Errors5xx', Unit: 'Count' }, { Name: 'Refused', Unit: 'Count' }, { Name: 'Stale', Unit: 'Count' }] }] },
     Route: ROUTES.has(pathname) ? pathname : 'other', path: pathname.slice(0, 200), method, status: out.code, requestId: id, verdict, error: out.cause, LatencyMs: ms, Errors5xx: out.code >= 500 ? 1 : 0, Refused: verdict === 'refused' ? 1 : 0, Stale: verdict === 'stale' ? 1 : 0 }));
   const { cause, ...answer } = out;
   return { ...answer, headers: { 'x-request-id': id } };

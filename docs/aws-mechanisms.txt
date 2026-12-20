@@ -1,4 +1,4 @@
-# node scripts/prove.js <function-url>   (20 Dec 2026, after the stream and sign-in changes, MaxConcurrency=50, from one laptop in India, app in Sydney)
+# node scripts/prove.js <function-url>   (20 Dec 2026, commit 3a45e3b, MaxConcurrency=50, from one laptop in India, app in Sydney)
 PASS  500 volunteers want the same 50 blankets
       granted 50, refused 450, books balance
 PASS  one request sent 100 times (lost replies, double taps)

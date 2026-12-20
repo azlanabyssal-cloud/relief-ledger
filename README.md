@@ -4,7 +4,7 @@
 
 For volunteer coordinators who run winter blanket and jacket drives. Relief Ledger shows what each collection point holds, what each shelter asks for, and which volunteer is carrying what. When two volunteers want the same blankets and there is only enough for one, only one gets them. When a shelter asks for fewer while a volunteer is on the way, the page offers another shelter for that load, if one can take it.
 
-**What AWS does:** one Lambda function serves the page and the API. Each claim is one DynamoDB transaction with conditions, so the database decides who gets the stock. A second Lambda job audits the counts every 5 minutes.
+**What AWS does:** one Lambda function serves the page and the API. Each claim is one DynamoDB transaction with conditions, so the database decides who gets the stock. A second Lambda job audits the counts every 5 minutes. A redirect also leaves the table's stream as an EventBridge event on an SQS queue. A second stack puts API Gateway and Cognito in front of every write. In a local test with 200 volunteers and 50 blankets, a check-then-save tracker promised all 200.
 
 A prototype on made-up data: no real shelter has used it yet. [What it does not do](#limits).
 
@@ -59,7 +59,7 @@ Scaling and roadmap: see [SCALING.md](docs/SCALING.md). Edge cases: [EDGE_CASES.
 1. `npm install`
 2. `node src/server.js`, then open http://localhost:3000. This runs the same rules on an in-memory store and needs nothing else. For real DynamoDB transactions, first run `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`, then start with `DDB_ENDPOINT=http://localhost:8000 node src/server.js`.
 3. Follow the three steps above on http://localhost:3000. Locally, **Run test** fires 200 claims at once: expect exactly 50 to win and 150 to be refused.
-On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 106 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
+On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 106 tests; every push also runs them in GitHub Actions. Locally, the DynamoDB tests are skipped if DynamoDB Local is not running.
 
 ## How it works
 - `src/ledger-ddb.js`: each action (claim, deliver, release) is ONE `TransactWriteItems` call with conditions, so the database, not our code, decides who wins a race. DynamoDB conditions cannot do arithmetic, so each shelter keeps a maintained `remaining` counter.

@@ -32,10 +32,11 @@ Globals:
     Runtime: nodejs22.x
     Timeout: 20
     MemorySize: 512
-    Tracing: Active          # X-Ray: one trace per request, with the DynamoDB calls as sub-segments
+    Tracing: Active          # X-Ray: Lambda timing per request (the SDK is not instrumented, so no DynamoDB sub-segments)
     Environment:
       Variables:
         TABLE: !Ref Table
+        METRIC_NS: !Sub ReliefLedger-${AWS::StackName}   # each stack's alarms read only its own numbers
         PUBLIC_DEMO: '1'   # no stress route, no client-chosen sweep time on the open link
         MAX_SANDBOXES_PER_DAY: '3000'   # cost guard; a test run can use hundreds, so keep room for real visitors
 
@@ -117,8 +118,8 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${AWS::StackName}-audit
       RetentionInDays: 14
 
-  # Redirect notices come off the table's change stream, so the request path does not wait for them. A batch that
-  # keeps failing goes to a dead-letter queue instead of being dropped. Whatever should tell a driver subscribes to the event; here it lands on a queue.
+  # Redirect notices come off the table's change stream, so the request path does not wait for them. For a batch that
+  # keeps failing, its shard and sequence range go to a dead-letter queue, to replay within the stream's 24 hours. Whatever should tell a driver subscribes to the event; here it lands on a queue.
   NoticeFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -211,7 +212,7 @@ Resources:
     Properties:
       AlarmDescription: Requests are being answered with a server error.
       AlarmActions: [!Ref Alerts]
-      Namespace: ReliefLedger
+      Namespace: !Sub ReliefLedger-${AWS::StackName}
       MetricName: Errors5xx
       Statistic: Sum
       Period: 60
@@ -225,7 +226,7 @@ Resources:
     Properties:
       AlarmDescription: The ledger no longer reconciles (on hand + in transit + delivered != total donated). Treat as an incident.
       AlarmActions: [!Ref Alerts]
-      Namespace: ReliefLedger
+      Namespace: !Sub ReliefLedger-${AWS::StackName}
       MetricName: AuditFailures
       Statistic: Maximum
       Period: 300

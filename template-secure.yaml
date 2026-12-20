@@ -55,7 +55,7 @@ Resources:
       CodeUri: .
       Handler: src/lambda.handler
       Environment:
-        Variables: { TABLE: !Ref Table, SIGN_IN: cognito, PUBLIC_DEMO: '1' }
+        Variables: { TABLE: !Ref Table, SIGN_IN: cognito, PUBLIC_DEMO: '1', METRIC_NS: !Sub 'ReliefLedger-${AWS::StackName}' }
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -78,7 +78,7 @@ Resources:
       Timeout: 300
       LoggingConfig: { LogGroup: !Ref AuditLogs }
       Environment:
-        Variables: { TABLE: !Ref Table }
+        Variables: { TABLE: !Ref Table, METRIC_NS: !Sub 'ReliefLedger-${AWS::StackName}' }
       Policies:
         - Version: '2012-10-17'
           Statement:

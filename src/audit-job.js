@@ -18,7 +18,7 @@ export const handler = async () => {
   for (let i = 0; i < all.length; i += 20) await Promise.all(all.slice(i, i + 20).map(one));   // 20 at a time: thousands of visitor copies must fit one run
   await recordAudit({ at: Date.now(), ledgers, broken });
   console.log(JSON.stringify({
-    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [[]], Metrics: [{ Name: 'AuditFailures', Unit: 'Count' }, { Name: 'UnitsTotal', Unit: 'Count' }, { Name: 'LedgersChecked', Unit: 'Count' }] }] },
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: process.env.METRIC_NS || 'ReliefLedger', Dimensions: [[]], Metrics: [{ Name: 'AuditFailures', Unit: 'Count' }, { Name: 'UnitsTotal', Unit: 'Count' }, { Name: 'LedgersChecked', Unit: 'Count' }] }] },
     AuditFailures: broken, UnitsTotal: units, LedgersChecked: ledgers, problems: problems.slice(0, 20), expiredClaimsReleased: released,
   }));
   return { ok: broken === 0, ledgers };
