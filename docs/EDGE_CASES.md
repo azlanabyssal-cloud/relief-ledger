@@ -24,7 +24,7 @@
 | Demo reset on a real table | Deletes items, never the table | `clearItems()` in `ledger-ddb.js` |
 
 ## Known gaps (stated, not hidden)
-- On the public demo there is no identity: any caller can claim as any volunteer name. (Planned: Cognito.)
+- On the public demo there is no identity: any caller can claim as any volunteer name. (The signed-in stack, `template-secure.yaml`, takes the name from the Cognito token.)
 - Public demo URL has no authentication; protected only by a concurrency cap. Synthetic data only.
 - Units are whole numbers of one item type per shelter request; mixed bundles are modelled as separate requests.
 - Planner distances are straight-line, not road distance.

@@ -16,8 +16,8 @@ Built for Winter Hacks 2026 (the "Blanket Run" brief).
 
 ## Try it in 90 seconds (nothing to install)
 1. Open [the live demo](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha) and, in a second window of the same browser, [the same page as Ravi](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Ravi).
-2. In "What shelters need", pick the Night shelter, enter 10, press **Update request**. Press **Plan deliveries** in both windows. Tap **I'll take this** on the Night shelter load in one, then in the other whenever you like: the second is told "Not taken".
-3. Set the Night shelter to 0 and press **Update request**: it says 10 are already on the way. Press **Redirect to …**; the page offers a ready WhatsApp message for the driver.
+2. In one window, tap **I'll take 10** on the Night shelter load. In the other, tap it too: the second is told "Not taken".
+3. Where the load is listed, tap **Demo: now the shelter needs none**, then **Redirect to …**. The other window shows the change within about two seconds.
 
 ## What the brief asks for, and where it is
 
@@ -59,7 +59,7 @@ Scaling and roadmap: see [SCALING.md](docs/SCALING.md). Edge cases: [EDGE_CASES.
 1. `npm install`
 2. `node src/server.js`, then open http://localhost:3000. This runs the same rules on an in-memory store and needs nothing else. For real DynamoDB transactions, first run `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`, then start with `DDB_ENDPOINT=http://localhost:8000 node src/server.js`.
 3. Follow the three steps above on http://localhost:3000. Locally, **Run test** fires 200 claims at once: expect exactly 50 to win and 150 to be refused.
-On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 102 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
+On the in-memory store the page says so, and its "race" is not a true race because JavaScript runs those calls one after another. `npm test` runs 106 tests (every push also runs them in GitHub Actions) (the DynamoDB tests skip if DynamoDB Local is not running).
 
 ## How it works
 - `src/ledger-ddb.js`: each action (claim, deliver, release) is ONE `TransactWriteItems` call with conditions, so the database, not our code, decides who wins a race. DynamoDB conditions cannot do arithmetic, so each shelter keeps a maintained `remaining` counter.
@@ -68,20 +68,24 @@ On the in-memory store the page says so, and its "race" is not a true race becau
 - Nothing here uses an AI model to decide stock. (Planned, not built: a language step to read shelters' messy messages, which would only propose a request for a person to confirm.)
 
 ## AWS, honestly
-**Deployed and checked on AWS** (Sydney, `ap-southeast-2`): one Lambda function behind a Function URL, one DynamoDB table, both from `template.yaml` with the SAM CLI. Each granted claim, delivery, cancel and redirect is a single DynamoDB transaction with conditions; transactions cancelled with `TransactionConflict` are retried with jitter. The template also gives least-privilege IAM, 14-day retention for the app's logs, point-in-time recovery, a retained table, an audit job every 5 minutes over every ledger, and four CloudWatch alarms (audit failure, server errors, throttles, function errors) that publish to an SNS topic. Email is sent only if the stack is deployed with `AlertEmail` and that address confirms. The running stack reserves 50 concurrent executions for the app (`MaxConcurrency=50`) to bound the cost of a public URL; the page retries a throttled request with backoff. The URL is public so that judges can open it (`UrlAuth=NONE`), with synthetic data only. No API Gateway, on purpose: one fewer moving part, at the price of no built-in usage plans, which a public production API would need. Amplify, Step Functions, Cognito and Bedrock are **not used**.
+**Deployed and checked on AWS** (Sydney, `ap-southeast-2`): one Lambda function behind a Function URL, one DynamoDB table, both from `template.yaml` with the SAM CLI. Each granted claim, delivery, cancel and redirect is a single DynamoDB transaction with conditions; transactions cancelled with `TransactionConflict` are retried with jitter. The template also gives least-privilege IAM, 14-day retention for the app's logs, point-in-time recovery, a retained table, an audit job every 5 minutes over every ledger, and four CloudWatch alarms (audit failure, server errors, throttles, function errors) that publish to an SNS topic. Email is sent only if the stack is deployed with `AlertEmail` and that address confirms. The running stack reserves 50 concurrent executions for the app (`MaxConcurrency=50`) to bound the cost of a public URL; the page retries a throttled request with backoff. The URL is public so that judges can open it (`UrlAuth=NONE`), with synthetic data only. The public demo uses a Function URL, not API Gateway: one fewer moving part. Amplify, Step Functions and Bedrock are **not used**.
+
+**Redirect notices.** The table's change stream feeds a Lambda that publishes a `ClaimRedirected` event to EventBridge; a rule puts it on an SQS queue. The request path does not know it exists. A real one, read back from the queue: [aws-notice.txt](docs/aws-notice.txt). Nothing texts the volunteer yet; a sender would subscribe to that event.
+
+**Signed-in drive.** [template-secure.yaml](template-secure.yaml) runs the same code as a real drive would: API Gateway checks a Cognito token before any write reaches the app, and the volunteer or coordinator role comes from the Cognito group. It is deployed as a second stack; writes with no token or a forged one get `401` ([aws-signin.txt](docs/aws-signin.txt)). The role rules are covered by tests and were exercised on the deployed function ([aws-roles-direct.txt](docs/aws-roles-direct.txt), invoked directly, not through a real sign-in). There is no sign-in screen in the page yet; people are added with `sh scripts/add-user.sh <name> <role>`.
 
 ## Feasibility
 - **Cost of one drive, estimated not measured:** 20 phones open for 4 hours, refreshing every 2 s, is 144,000 page reads: about US$0.75 of DynamoDB reads, US$0.15 of Lambda and US$0.08 of logs, so **about US$1**. Plus four alarms (US$0.40 a month) and custom metrics. List prices for Sydney as looked up on 19 December; assumes 100 ms per request at 512 MB and a short claim list (long lists cost more, because every claim is re-read). Push updates instead of polling are the first saving.
 - **Size:** DynamoDB reads at most 100 items in one consistent transaction. Larger drives are read in groups of 100, checked by version before and after (tested with 240 items). The page itself allows 20 shelter requests.
 - **Who would run it (a plan, not a fact):** the host organisation owns the AWS account and the bill, a coordinator adds shelters and confirms each one by phone, one named person receives the alarms (`AlertEmail`), and paper or the group chat is the fallback when the app is down.
 - **Why not the group chat or a shared sheet?** A group chat does not reserve stock. A sheet lets two people act on the same free row unless someone polices it. The narrow thing added here: a 2-hour hold on a bundle, and redirecting a load mid-route, from a link.
-- **Before a real drive:** sign-in (so that only the shelter can confirm receipt), your own drive instead of a demo copy, collection points outside the built-in list, Telugu and Urdu text checked by native readers, a privacy review, and one coordinator who will try it.
+- **Before a real drive:** a sign-in screen and a shelter role (so that only the shelter can confirm receipt), your own drive instead of a demo copy, collection points outside the built-in list, Telugu and Urdu text checked by native readers, a privacy review, and one coordinator who will try it.
 - **Why no queue for claims?** A volunteer needs yes or no at once, and the stock check happens inside the one transaction that takes the stock.
 
 ## Limits
 - Demo data is synthetic: the collection points, shelters and priorities are invented. No real shelter has used this.
 - The planner moves units to shelters; it does not plan vehicle routes.
-- The public demo has no sign-in, so anyone with a drive's link can do everything on it. The token rules are tested in code but the page has no way to sign in.
+- The public demo has no sign-in, so anyone with a drive's link can do everything on it. The signed-in stack above enforces roles, but the page has no sign-in screen. A script that sends no visitor id cannot reset the shared ledger. The signed-in stack runs in the same Sydney region: this AWS account's policy blocked Mumbai.
 - **Confirmation is not proof of identity.** The shelter can tap "received" on a delivered load, but without sign-in anyone with the link can tap it. The audit proves the arithmetic, not that goods arrived.
 - You cannot set up your own drive: every visitor gets a copy of the made-up one, for 24 hours (up to 3,000 new copies a day on the deployed demo; after that visitors share one).
 - English only, and it needs a connection to claim. It says when its numbers are old.

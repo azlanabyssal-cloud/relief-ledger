@@ -1,0 +1,7 @@
+# Role rules on the deployed signed-in function (20 Dec 2026). Invoked directly with the claims API Gateway
+# passes after checking a token; these are NOT real Cognito sign-ins (the 401s are in aws-signin.txt).
+coordinator ravi resets the drive                -> [200] ok
+volunteer asha claims 2 blankets                 -> [200] ok
+volunteer kiran redirects asha's load            -> [403] not your claim
+volunteer kiran resets the drive                 -> [403] coordinators only
+coordinator ravi redirects asha's load           -> [200] ok

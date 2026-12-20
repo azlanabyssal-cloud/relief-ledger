@@ -93,11 +93,18 @@ const COORD_ONLY = new Set(['/api/seed', '/api/need', '/api/sweep', '/api/stress
 // Writing needs a valid token for THIS drive. Volunteers claim in their own name (the name comes from the token,
 // never from the request body) and may deliver, release or redirect only their own claims. Coordinators may do
 // everything, including changing a shelter's request, sweeping, resetting and stress-testing.
-async function authorize(method, pathname, b, header) {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret || method !== 'POST') return { ok: true };
-  const who = verify(header, [secret, process.env.AUTH_SECRET_PREVIOUS]);
-  if (!who.ok) return { ok: false, code: 401, error: 'sign in required' };
+// With SIGN_IN=cognito (template-secure.yaml) the caller is whoever API Gateway's JWT authorizer verified; the
+// app never reads a token itself. Otherwise a signed demo token applies when AUTH_SECRET is set.
+const cognitoUser = (identity) => {
+  const groups = String(identity?.['cognito:groups'] ?? '').replace(/^\[|\]$/g, '').split(/[\s,]+/);
+  const role = ['coordinator', 'volunteer'].find((r) => groups.includes(r)), sub = identity?.username;
+  return role && sub ? { ok: true, sub, role, drive: DRIVE } : { ok: false };
+};
+async function authorize(method, pathname, b, header, identity) {
+  const secret = process.env.AUTH_SECRET, cognito = process.env.SIGN_IN === 'cognito';
+  if ((!secret && !cognito) || method !== 'POST') return { ok: true };
+  const who = cognito ? cognitoUser(identity) : verify(header, [secret, process.env.AUTH_SECRET_PREVIOUS]);
+  if (!who.ok) return identity ? { ok: false, code: 403, error: 'your account has no role on this drive' } : { ok: false, code: 401, error: 'sign in required' };
   if (who.drive !== DRIVE) return { ok: false, code: 403, error: 'this token is for another drive' };
   if (COORD_ONLY.has(pathname) && who.role !== 'coordinator') return { ok: false, code: 403, error: 'coordinators only' };
   if (['/api/pickup', '/api/deliver', '/api/release', '/api/reassign'].includes(pathname) && who.role !== 'coordinator' && isId(b.claim)) {
@@ -107,16 +114,18 @@ async function authorize(method, pathname, b, header) {
   return { ok: true, who };
 }
 
-async function route(method, pathname, b = {}, authHeader) {
+async function route(method, pathname, b = {}, authHeader, identity) {
   try {
     if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('body must be a JSON object');
-    const az = await authorize(method, pathname, b, authHeader);
+    const az = await authorize(method, pathname, b, authHeader, identity);
     if (!az.ok) return json(az.code, { ok: false, error: az.error });
     // The public demo link has no sign-in, so it may not spend money in bulk or fake the clock.
     const open_ = process.env.PUBLIC_DEMO === '1';
     if (open_ && pathname === '/api/stress') return json(403, { ok: false, error: 'the stress test is turned off on the public link' });
     if (open_ && pathname === '/api/sweep') b = {};   // sweep uses the server's time only
     if (az.who && pathname === '/api/claim') b = { ...b, volunteer: az.who.sub };   // identity comes from the token
+    // The copy nobody owns: a browser always sends its own sandbox id, so only a script lands here. No wiping it.
+    if (open_ && !az.who && pathname === '/api/seed' && !current.getStore()) return json(403, { ok: false, error: 'the shared demo data cannot be reset from the public link' });
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
     if (method === 'GET' && pathname === '/app.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: script };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
@@ -156,10 +165,11 @@ const json = (code, body) => ({ code, type: 'application/json', body: JSON.strin
 // returned in the x-request-id response header so one claim can be followed from the page to the log line.
 let logger = (line) => { if (process.env.LOG_REQUESTS !== '0') console.log(line); };
 export const setLogger = (fn) => { logger = fn; };
-export async function handle(method, pathname, b = {}, authHeader, requestId, sandbox) {
+export async function handle(method, pathname, b = {}, authHeader, requestId, sandbox, identity) {
   const id = typeof requestId === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(requestId) ? requestId : randomUUID();
   const t0 = performance.now();
-  const sid = typeof sandbox === 'string' && SANDBOX_ID.test(sandbox) ? sandbox : null;
+  // A signed-in drive is one shared ledger: a header must not open a fresh copy beside it.
+  const sid = process.env.SIGN_IN !== 'cognito' && typeof sandbox === 'string' && SANDBOX_ID.test(sandbox) ? sandbox : null;
   let mine = null, out;
   try {   // a new visitor starts with their own copy of the demo data, up to a daily limit
     if (sid && pathname.startsWith('/api/')) {
@@ -169,7 +179,7 @@ export async function handle(method, pathname, b = {}, authHeader, requestId, sa
         mine = ledger; await current.run(ledger, async () => { if (!(await be.snapshot()).lots.length) await seed(false); }); seeded.add(sid);
       }   // over the limit: they see the shared ledger, so the page still works
     }
-    out = mine ? await current.run(mine, () => route(method, pathname, b, authHeader)) : await route(method, pathname, b, authHeader);
+    out = mine ? await current.run(mine, () => route(method, pathname, b, authHeader, identity)) : await route(method, pathname, b, authHeader, identity);
   } catch (e) { out = failure(e); }
   const ms = Math.round((performance.now() - t0) * 10) / 10;
   let verdict; try { const j = JSON.parse(out.body); verdict = out.code === 200 && j && typeof j === 'object' && 'ok' in j ? (j.ok ? 'ok' : j.stale ? 'stale' : 'refused') : undefined; } catch { /* page or non-json */ }

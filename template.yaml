@@ -46,6 +46,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
       TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }   # visitor sandboxes expire after 24 h
       PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
@@ -116,6 +117,86 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${AWS::StackName}-audit
       RetentionInDays: 14
 
+  # Redirect notices come off the table's change stream, so the request path does not wait for them. A batch that
+  # keeps failing goes to a dead-letter queue instead of being dropped. Whatever should tell a driver subscribes to the event; here it lands on a queue.
+  NoticeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/notice-job.handler
+      LoggingConfig: { LogGroup: !Ref NoticeLogs }
+      Environment:
+        Variables:
+          EVENT_SOURCE: !Sub ${AWS::StackName}
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt NoticeDeadLetters.Arn
+      Events:
+        Changes:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt Table.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 25
+            MaximumRetryAttempts: 5
+            BisectBatchOnFunctionError: true
+            DestinationConfig: { OnFailure: { Destination: !GetAtt NoticeDeadLetters.Arn } }
+            FilterCriteria:
+              Filters: [{ Pattern: '{"eventName":["MODIFY"],"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"claim#"}]}}}}' }]
+
+  NoticeLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-notice
+      RetentionInDays: 14
+
+  NoticeQueue:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 86400, SqsManagedSseEnabled: true }
+
+  RedirectRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventPattern:
+        source: [!Sub '${AWS::StackName}']
+        detail-type: [ClaimRedirected]
+      Targets: [{ Id: notices, Arn: !GetAtt NoticeQueue.Arn, DeadLetterConfig: { Arn: !GetAtt NoticeDeadLetters.Arn } }]
+
+  NoticeDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true }
+  NoticeDeadLettersPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref NoticeDeadLetters]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt NoticeDeadLetters.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt RedirectRule.Arn } }
+
+  NoticeQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref NoticeQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt NoticeQueue.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt RedirectRule.Arn } }
+
   Alerts:
     Type: AWS::SNS::Topic
 
@@ -184,6 +265,8 @@ Resources:
       TreatMissingData: notBreaching
 
 Outputs:
+  NoticeQueueUrl:
+    Value: !Ref NoticeQueue
   Url:
     Description: Open this in a browser
     Value: !GetAtt AppFunctionUrl.FunctionUrl

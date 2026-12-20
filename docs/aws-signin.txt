@@ -1,0 +1,5 @@
+# curl against the signed-in stack (template-secure.yaml), 20 Dec 2026, ap-southeast-2
+GET  /api/state                             ->  [200]
+POST /api/seed   no token                    ->  {"message":"Unauthorized"} [401]
+POST /api/claim  unsigned forged token       ->  {"message":"Unauthorized"} [401]
+POST /api/seed   identity faked in body      ->  {"message":"Unauthorized"} [401]

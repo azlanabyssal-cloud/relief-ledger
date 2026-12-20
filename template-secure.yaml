@@ -1,0 +1,100 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Relief Ledger - the signed-in drive. API Gateway checks a Cognito token before any write reaches the app.
+
+# The public demo (template.yaml) stays open so anyone can try it. This is the same code as a real drive would
+# run it: one shared ledger, reads open, every write behind a Cognito JWT authorizer, roles from Cognito groups.
+Globals:
+  Function: { Runtime: nodejs22.x, Timeout: 20, MemorySize: 512, Tracing: Active }
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }, { AttributeName: sk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+
+  Users:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }   # nobody signs themselves up to a drive
+      Policies: { PasswordPolicy: { MinimumLength: 12 } }
+  Coordinators:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: coordinator, UserPoolId: !Ref Users }
+  Volunteers:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: volunteer, UserPoolId: !Ref Users }
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Users
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings: { ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100 }
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${Users}
+              audience: [!Ref Client]
+
+  AppFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/lambda.handler
+      Environment:
+        Variables: { TABLE: !Ref Table, SIGN_IN: cognito, PUBLIC_DEMO: '1' }
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:DescribeTable]
+              Resource: !GetAtt Table.Arn
+      Events:
+        Read: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: '/{proxy+}' } }
+        Page: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: / } }
+        Write:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: POST, Path: '/{proxy+}', Auth: { Authorizer: CognitoJwt } }
+
+  # Without this the two-hour hold would never be released, and nothing would check the books.
+  AuditFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/audit-job.handler
+      Timeout: 300
+      LoggingConfig: { LogGroup: !Ref AuditLogs }
+      Environment:
+        Variables: { TABLE: !Ref Table }
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:Scan, dynamodb:DescribeTable]
+              Resource: !GetAtt Table.Arn
+      Events:
+        Every5Min: { Type: Schedule, Properties: { Schedule: rate(5 minutes) } }
+  AuditLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-audit', RetentionInDays: 14 }
+
+Outputs:
+  Url:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/
+  UserPoolId:
+    Value: !Ref Users
+  ClientId:
+    Value: !Ref Client

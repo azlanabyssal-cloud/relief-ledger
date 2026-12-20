@@ -5,7 +5,8 @@ import { everyLedger, recordAudit } from './app.js';
 
 export const handler = async () => {
   let ledgers = 0, broken = 0, units = 0, released = 0; const problems = [];
-  for (const l of await everyLedger()) {
+  const all = await everyLedger();
+  const one = async (l) => {
     ledgers++;
     try {
       released += (await l.sweep()).released;
@@ -13,7 +14,8 @@ export const handler = async () => {
       units += a.lotTotal;
       if (!a.ok) { broken++; problems.push(...a.problems); }
     } catch (e) { broken++; problems.push(String(e.message || e)); }   // one bad ledger must not stop the rest
-  }
+  };
+  for (let i = 0; i < all.length; i += 20) await Promise.all(all.slice(i, i + 20).map(one));   // 20 at a time: thousands of visitor copies must fit one run
   await recordAudit({ at: Date.now(), ledgers, broken });
   console.log(JSON.stringify({
     _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'ReliefLedger', Dimensions: [[]], Metrics: [{ Name: 'AuditFailures', Unit: 'Count' }, { Name: 'UnitsTotal', Unit: 'Count' }, { Name: 'LedgersChecked', Unit: 'Count' }] }] },

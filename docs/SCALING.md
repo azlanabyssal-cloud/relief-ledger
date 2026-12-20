@@ -17,7 +17,7 @@
 
 ## Decoupling (event-driven)
 The write path stays one synchronous transaction (it must, because the answer is "you got it or you did not"). Everything else hangs off the stream:
-Turn the table's stream on, then `DynamoDB Streams → Lambda → EventBridge` → (a) alerts when a request changes or stock runs low, (b) SMS/WhatsApp to volunteers through SNS or a messaging provider, (c) the audit job, (d) the archive pipeline. A new consumer is added without touching the ledger.
+Built: the stream, one Lambda and an EventBridge `ClaimRedirected` event onto a queue. Planned on the same path, `DynamoDB Streams → Lambda → EventBridge` → (a) alerts when a request changes or stock runs low, (b) SMS/WhatsApp to volunteers through SNS or a messaging provider, (c) the audit job, (d) the archive pipeline. A new consumer is added without touching the ledger.
 
 ## Archiving and history
 - Delivered and released claims get a DynamoDB **TTL**; before they expire, the stream writes them to S3 (Firehose, Parquet, partitioned by drive and date).
@@ -25,7 +25,7 @@ Turn the table's stream on, then `DynamoDB Streams → Lambda → EventBridge` �
 - Live counters stay in DynamoDB; history never slows the hot path.
 
 ## What this project can truthfully claim today
-Exact accounting under concurrency (verified), idempotent retries, claim expiry, and an engine behind one interface so the key schema above can change without touching the rules. It cannot claim a per-item ceiling on AWS, sharding, push updates or archiving: none exist yet.
+Exact accounting under concurrency (verified), idempotent retries, claim expiry, and an engine behind one interface so the key schema above can change without touching the rules. It cannot claim a per-item ceiling on AWS, sharding, push updates to open pages or archiving: none exist yet.
 
 ## Order I would build them
-1. Cognito sign-in and roles. 2. A Streams consumer for alerts. 3. A pilot with one real drive. 4. Named drives a coordinator creates (the keys already separate them). 5. Push load until one item becomes the ceiling (2,000 requests in flight has been run; the limit has not been found). 6. Archive pipeline, and sharding only if step 5 shows a drive that needs it.
+1. A sign-in screen for the Cognito stack. 2. A sender that subscribes to the redirect event. 3. A pilot with one real drive. 4. Named drives a coordinator creates (the keys already separate them). 5. Push load until one item becomes the ceiling (2,000 requests in flight has been run; the limit has not been found). 6. Archive pipeline, and sharding only if step 5 shows a drive that needs it.

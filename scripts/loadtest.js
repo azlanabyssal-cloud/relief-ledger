@@ -3,12 +3,13 @@
 // In-flight cap INFLIGHT (default 200). Pass condition every round: units granted == units that exist for that claim (50), 0 oversold, audit clean.
 const base = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const rounds = Number(process.argv[3] || 5);
+const sandbox = `load${Date.now().toString(36)}`;   // our own ledger: the public link will not reset the shared one
 // A 429 is the platform's throttle: the request never reached the ledger, so it is safe to send again
 // (backoff with jitter, as the web page does). Throttles are counted and reported, not hidden.
 let throttled = 0;
 async function post(p, b) {
   for (let i = 0; ; i++) {
-    const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) });
+    const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sandbox': sandbox }, body: JSON.stringify(b || {}) });
     if (r.status === 429 && i < 40) { throttled++; await new Promise((s) => setTimeout(s, Math.random() * 100 * 2 ** Math.min(i, 5))); continue; }
     const out = await r.json();
     if (r.status !== 200) { out.ok = false; out.httpStatus = r.status; }
@@ -40,7 +41,7 @@ for (const volunteers of [100, 200, 500, 1000]) {
     }));
     const wall = Date.now() - t0;
     const won = res.filter((x) => x.ok).length;
-    const st = await (await fetch(base + '/api/state')).json();
+    const st = await (await fetch(base + '/api/state', { headers: { 'x-sandbox': sandbox } })).json();
     const n1 = st.needs.find((n) => n.id === 'N1');
     const ok = won === 50 && n1.claimed === 50 && st.audit.ok;
     if (!ok) failures++;

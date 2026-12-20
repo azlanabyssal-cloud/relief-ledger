@@ -15,7 +15,9 @@ One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one vi
 - Four CloudWatch alarms (audit failure, server errors, throttles, function errors) publish to an SNS topic; email needs the `AlertEmail` parameter.
 - GitHub Actions runs the tests, the two-engine comparison, the planted bugs and a small exhaustive check on every push. One structured log line per request, and X-Ray tracing.
 - Reserved concurrency bounds the cost of the public URL.
-- No API Gateway: fewer moving parts, at the price of no usage plans.
+- The public demo has no API Gateway: fewer moving parts.
+- DynamoDB Streams → a Lambda → EventBridge (`ClaimRedirected`) → SQS. At least once, so a consumer must tolerate repeats.
+- A second stack (`template-secure.yaml`): HTTP API with a Cognito JWT authorizer on every write, roles from Cognito groups, one shared ledger.
 
 ## Not built
-Sign-in for the public demo, DynamoDB Streams and anything that would consume them, push updates, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, road routing, and any AI step.
+Sign-in for the public demo or a sign-in screen for the secure stack, push updates to open pages, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, road routing, and any AI step.

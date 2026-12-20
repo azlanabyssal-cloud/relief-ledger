@@ -4,13 +4,17 @@
 
 **Who it is for.** A volunteer coordinator running a winter blanket and jacket drive: several collection points, several shelters, and volunteers carrying loads between them.
 
-**The problem.** A shelter says "we have enough" while a load is already on the way. Or two volunteers set out for the same blankets.
+**The problem.** A shelter says "we have enough" while a load is already on the way. Or two volunteers set out for the same blankets. Either way a trip is wasted while another shelter still waits. (This is the scenario we design for; no coordinator has been interviewed.)
+
+**Measured.** On the live AWS deployment, 500 simulated volunteers each asked for one blanket for a shelter that needed 50: exactly 50 got one (`docs/aws-mechanisms.txt`). A check-then-save tracker, tested on DynamoDB Local on a laptop, promised 200 of 50 (`docs/EVIDENCE.md`).
+
+**Try it.** Open the live demo in two windows, tap **I'll take 10** on the same shelter load in both, then **Demo: now the shelter needs none** and **Redirect**.
 
 **What it does.** Shows the stock at each collection point, what each shelter asks for, and who is carrying what. When a shelter cuts its request, the page shows which loads are now extra and redirects a whole load to a shelter that still needs it. When there is only enough for one of two volunteers, one gets it and the other is told why. A delivery aimed at a shelter the load no longer goes to is refused.
 
-**How AWS is used.** One Lambda function serves the page and the API. DynamoDB holds the counts; each granted claim, delivery, cancel and redirect is one transaction with conditions, so the database decides. A second Lambda function audits the counts every 5 minutes, with CloudWatch logs, metrics and alarms. Deployed with AWS SAM.
+**How AWS is used.** One Lambda function serves the page and the API. DynamoDB holds the counts; each granted claim, delivery, cancel and redirect is one transaction with conditions, so the database decides. A second Lambda function audits the counts every 5 minutes, with CloudWatch logs, metrics and alarms. The table's stream feeds a third function that publishes a redirect event to EventBridge and SQS. A second stack puts API Gateway and Cognito in front of every write. Deployed with AWS SAM.
 
-**What is not done.** No real shelter has used it; stock, shelters and priorities are made up. No sign-in on the public demo. English only. No automatic messages.
+**What is not done.** No real shelter has used it; stock, shelters and priorities are made up. The public demo is open; the signed-in stack has no sign-in screen. English only. Nothing texts a volunteer yet: the redirect shows on the page and is published as an event. The AWS account's policy blocked the Mumbai region, so it runs in Sydney.
 
 **AI tools.** Built with Claude Code (Anthropic): it wrote much of the code, tests and documents under my direction, and separate AI reviewers attacked them.
 
