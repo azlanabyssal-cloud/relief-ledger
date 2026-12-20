@@ -17,7 +17,7 @@ Built for Winter Hacks 2026 (the "Blanket Run" brief).
 ## Try it in 90 seconds (nothing to install)
 1. Open [the live demo](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha) and, in a second window of the same browser, [the same page as Ravi](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Ravi).
 2. Tap **Reset demo data** twice. Under **What shelters need**, choose **Night shelter, Bus stand**, type **10** and tap **Update request**, so there is only enough for one of you. Wait two seconds until both windows show the shelter needing 10.
-3. Tap **I'll take 10** on the Night shelter load in one window, then in the other **within two seconds**: the second is told "Not taken: already covered". If you are slower, the load has already left the second window's list (the page re-reads every two seconds), which is the same rule at work.
+3. Tap **I'll take 10** on the Night shelter load in one window, then in the other **within two seconds**: the second is told "Not taken: Asha already has it covered for Night shelter, Bus stand". If you are slower, the load has already left the second window's list (the page re-reads every two seconds), which is the same rule at work.
 4. Where the load is listed, tap **Demo: now the shelter needs none**, then **Redirect to …**. The other window shows the change within about two seconds.
 
 ## What the brief asks for, and where it is

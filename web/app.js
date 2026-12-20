@@ -223,10 +223,10 @@ const why = (r) => esc(r.reason === 'shelter no longer needs that many' ? 'alrea
 function refused(r, lot, need) {
   const n = S.needs.find((x) => x.id === need), l = S.lots.find((x) => x.id === lot);
   const items = (q, type) => `${q} ${esc(type)}${q === 1 ? '' : 's'}`;
-  if (r.reason === 'lot no longer has that many' && l) return l.available > 0 ? `only ${items(l.available, l.type)} left at ${esc(l.point)}. Take the smaller load below.` : `${esc(l.point)} has no ${esc(l.type)}s left.`;
+  if (r.reason === 'lot no longer has that many' && l) return l.available > 0 ? `only ${items(l.available, l.type)} left at ${esc(l.point)}. Check the loads below.` : `${esc(l.point)} has no ${esc(l.type)}s left.`;
   if (r.reason !== 'shelter no longer needs that many' || !n) return why(r);
   const to = esc(n.shelter);
-  if (n.remaining > 0) return `${to} now needs only ${items(n.remaining, n.type)}. Take the smaller load below.`;
+  if (n.remaining > 0) return `${to} now needs only ${items(n.remaining, n.type)}. Check the loads below.`;
   if ((n.wanted ?? n.asked) === 0) return `${to} now asks for none. You do not need to go.`;
   const carriers = [...new Set(S.claims.filter((c) => isOpen(c) && c.needId === need && !isMine(c)).map((c) => c.volunteer))];
   if (carriers.length) return `${esc(carriers.slice(0, 2).join(' and '))}${carriers.length > 2 ? ' and others' : ''} already ${carriers.length > 1 ? 'have' : 'has'} it covered for ${to}. You do not need to go.`;
