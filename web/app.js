@@ -219,6 +219,19 @@ $('#plan').onclick = async () => {
 };
 // The server says why in ledger terms. To a volunteer, a covered shelter means: somebody else has it, or it asked for less.
 const why = (r) => esc(r.reason === 'shelter no longer needs that many' ? 'already covered. Another volunteer took it, or the shelter asked for fewer. You do not need to go.' : r.reason || r.error || 'could not save. Try again');
+// A refused load: say what happened to this one, from the counts just read back.
+function refused(r, lot, need) {
+  const n = S.needs.find((x) => x.id === need), l = S.lots.find((x) => x.id === lot);
+  const items = (q, type) => `${q} ${esc(type)}${q === 1 ? '' : 's'}`;
+  if (r.reason === 'lot no longer has that many' && l) return l.available > 0 ? `only ${items(l.available, l.type)} left at ${esc(l.point)}. Take the smaller load below.` : `${esc(l.point)} has no ${esc(l.type)}s left.`;
+  if (r.reason !== 'shelter no longer needs that many' || !n) return why(r);
+  const to = esc(n.shelter);
+  if (n.remaining > 0) return `${to} now needs only ${items(n.remaining, n.type)}. Take the smaller load below.`;
+  if ((n.wanted ?? n.asked) === 0) return `${to} now asks for none. You do not need to go.`;
+  const carriers = [...new Set(S.claims.filter((c) => isOpen(c) && c.needId === need && !isMine(c)).map((c) => c.volunteer))];
+  if (carriers.length) return `${esc(carriers.slice(0, 2).join(' and '))}${carriers.length > 2 ? ' and others' : ''} already ${carriers.length > 1 ? 'have' : 'has'} it covered for ${to}. You do not need to go.`;
+  return `${to} is already covered. You do not need to go.`;
+}
 const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${why(r)}</div>`; };
 document.addEventListener('click', async (e) => {
   const t = e.target;
@@ -234,8 +247,8 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? `<div class="alert good mine" data-need="${need}">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
     await refresh();
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good mine" data-need="${need}">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${refused(r, lot, need)}</div>`;
     $('#volMsg').scrollIntoView({ block: 'nearest' });
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
