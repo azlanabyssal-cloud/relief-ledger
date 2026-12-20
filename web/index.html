@@ -41,7 +41,7 @@
   .full { grid-column:1/-1; }
   .proof { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:18px; } .proof .big { font-size:30px; color:var(--acc); } .proof code { background:#f2f3f3; padding:0 4px; border-radius:3px; } .next ol { margin:6px 0 0 18px; padding:0; color:var(--mute); }
   .path { display:flex; gap:10px 18px; flex-wrap:wrap; align-items:center; padding:10px 24px 0; font-size:13px; color:var(--mute); } .path b { color:var(--ink); } .path span { white-space:nowrap; }
-  .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:28px; padding:2px 10px; font-size:12px; }
+  .row-act { display:inline-flex; gap:6px; margin-left:8px; } .row-act button { min-height:40px; padding:2px 10px; font-size:12px; }
   footer { padding:0 24px 84px; color:var(--mute); font-size:12px; }
   .lede { margin:0; padding:12px 24px 0; font-size:15px; }
   #proof { position:fixed; left:12px; right:12px; bottom:12px; max-width:720px; margin:0 auto; z-index:6; background:var(--ink-dark); color:#fff; border-left:4px solid #ff9900; border-radius:6px; padding:8px 12px; font-size:13px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
@@ -52,7 +52,7 @@
   .path a { color:var(--acc); } #volunteer, #volMsg, #offers { scroll-margin-top:100px; }
   #stock div { padding:6px 0; border-top:1px solid var(--line); } #stock div:first-child { border-top:0; }
   .shelter .h .num { white-space:nowrap; } #myName { max-width:220px; } label { white-space:nowrap; }
-  @media (max-width:600px) { .top { gap:8px; } .brand small { display:none; } .brand { width:100%; } .stock { width:100%; order:3; padding:6px 10px; } .engine { margin-left:0; } #reset { margin-left:auto; } }
+  @media (max-width:600px) { .top { gap:8px; } .brand small { display:none; } .brand { width:100%; } .stock { width:100%; order:3; padding:6px 10px; } .engine { margin-left:0; } #reset { margin-left:auto; } .top:has(.dot.old), .top:has(.dot.bad) { position:sticky; } }
 </style>
 </head>
 <body>
@@ -73,8 +73,8 @@
   <section class="full" id="volunteer">
     <h2>Volunteers: take a load</h2>
     <div class="actions" style="margin-top:0"><label>Your name <input type="text" id="myName" maxlength="40" autocomplete="nickname"></label><span class="mute" style="font-size:12px">A first name is enough. Anyone with this drive's link can see it.</span></div>
-    <div id="myRuns"></div>
     <div id="volMsg" aria-live="polite"></div>
+    <div id="myRuns"></div>
     <div id="jobs"></div>
   </section>
   <section>
@@ -116,17 +116,17 @@
     <h2>Add to the drive</h2>
     <h3>A donation arrived</h3>
     <div class="actions">
-      <select id="giftPoint" aria-label="Collection point"></select>
+      <label>At <select id="giftPoint"></select></label>
       <select id="giftType" aria-label="Item"><option value="blanket">blankets</option><option value="jacket">jackets</option></select>
-      <input type="number" id="giftQty" value="20" min="1" max="1000" aria-label="How many arrived">
+      <label>How many <input type="number" id="giftQty" value="20" min="1" max="1000"></label>
       <button id="addGift" class="warn">Add donation</button>
     </div>
     <h3>Another shelter is asking</h3>
     <div class="actions">
       <input type="text" id="shName" maxlength="40" placeholder="Shelter name" aria-label="Shelter name">
-      <select id="shPlace" aria-label="Near which place"></select>
+      <label>Near <select id="shPlace"></select></label>
       <select id="shType" aria-label="Item needed"><option value="blanket">blankets</option><option value="jacket">jackets</option></select>
-      <input type="number" id="shQty" value="10" min="1" max="1000" aria-label="How many needed">
+      <label>Needs <input type="number" id="shQty" value="10" min="1" max="1000"></label>
       <label>Urgency <select id="shPri"><option value="5">5 (highest)</option><option value="4">4</option><option value="3" selected>3</option><option value="2">2</option><option value="1">1</option></select></label>
       <button id="addShelter" class="warn">Add shelter</button>
     </div>

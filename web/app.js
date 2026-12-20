@@ -116,7 +116,7 @@ const wanted = () => JSON.stringify([S.lots.map((l) => l.total), S.needs.map((n)
 function drawLog() {
   const rows = [];
   const newestFirst = [...S.claims].sort((a, b) => isOpen(b) - isOpen(a) || b.expiresAt - a.expiresAt);
-  for (const c of newestFirst.slice(0, S.claims.filter(isOpen).length + 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) && mayAct(c) ? `<span class="row-act"><button data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(S.lots.find((l) => l.id === c.lotId)?.point || 'stock')}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : c.state === 'picked' ? 'Return' : 'Cancel'}</button></span>` : ''}</div>`);
+  for (const c of newestFirst.slice(0, S.claims.filter(isOpen).length + 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) && mayAct(c) ? `<span class="row-act"><button data-d="${c.id}|${c.needId}">${armed.id === 'd' + c.id && Date.now() < armed.until ? 'Tap again: handed over' : 'Delivered'}</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(S.lots.find((l) => l.id === c.lotId)?.point || 'stock')}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : c.state === 'picked' ? 'Return' : 'Cancel'}</button></span>` : ''}</div>`);
   paint('#log', rows.length ? rows.join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
@@ -129,7 +129,7 @@ function drawVolunteer() {
   const runs = mine.map((c) => {
     const moved = told[c.id] !== c.needId ? `<div class="alert moved" role="alert">Changed: take these ${c.qty} to ${esc(needName(c.needId))}, not to ${esc(needName(told[c.id]))}. <button data-ack="${c.id}|${c.needId}">OK</button></div>` : '';
     const words = `${c.qty} ${S.lots.find((l) => l.id === c.lotId)?.type || 'item'}${c.qty === 1 ? '' : 's'} from ${lotName(c.lotId)} to ${needName(c.needId)}`;
-    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}${extra(S.needs.find((n) => n.id === c.needId)) ? '<br><b class="badc">This shelter now wants fewer. Check with the coordinator before you go.</b>' : ''}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(lotName(c.lotId))}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? (c.state === 'picked' ? 'Tap again once they are back there' : 'Tap again to cancel') : c.state === 'picked' ? `Return to ${esc(lotName(c.lotId))}` : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive link: ${driveLink()}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
+    return `${moved}<div class="mv"><span>You are carrying <b>${c.qty}</b> from ${esc(lotName(c.lotId))} to ${esc(needName(c.needId))}<br><span class="mute">${c.state === 'picked' ? 'Picked up: it stays yours until you deliver or cancel.' : 'Held for you for 2 hours. Tap Picked up when you have them.'}${extra(S.needs.find((n) => n.id === c.needId)) ? '<br><b class="badc">This shelter now wants fewer. Check with the coordinator before you go.</b>' : ''}</span></span><span class="vbtns">${c.state === 'claimed' ? `<button data-p="${c.id}">Picked up</button>` : ''}<button class="go" data-d="${c.id}|${c.needId}">${armed.id === 'd' + c.id && Date.now() < armed.until ? 'Tap again: handed over' : 'Delivered'}</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(lotName(c.lotId))}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? (c.state === 'picked' ? 'Tap again once they are back there' : 'Tap again to cancel') : c.state === 'picked' ? `Return to ${esc(lotName(c.lotId))}` : 'Cancel'}</button><a href="https://wa.me/?text=${encodeURIComponent(`I am taking ${words}. Drive link: ${driveLink()}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>${way(S.where.needs[c.needId])}</span></div>`;
   }).join('');
   const jobs = [...S.needs].sort((a, b) => b.remaining - a.remaining).map((n) => {
     const lot = S.lots.filter((l) => l.type === n.type && l.available > 0).sort((a, b) => b.available - a.available)[0];
@@ -140,7 +140,8 @@ function drawVolunteer() {
   }).join('') || '<div class="mute">Every shelter request is on the way or delivered.</div>';
   const first = mine.map((c) => S.needs.find((n) => n.id === c.needId)).find((n) => n && !extra(n) && (n.wanted ?? n.asked) > 0);
   const demo = first && !$('#reset').hidden ? `<div class="actions"><button data-cut="${first.id}">Demo: now the shelter needs none</button></div>` : '';
-  if (/class="alert moved"|class="badc"/.test(runs)) document.querySelector('#volMsg .mine')?.remove();   // never "it is yours" beside "go elsewhere"
+  const ok = document.querySelector('#volMsg .mine');   // never "it is yours" once its shelter wants fewer
+  if (ok && extra(S.needs.find((n) => n.id === ok.dataset.need))) ok.remove();
   paint('#myRuns', runs + alertOffer(mine) + demo); paint('#jobs', jobs);
 }
 
@@ -222,18 +223,20 @@ const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${w
 document.addEventListener('click', async (e) => {
   const t = e.target;
   const d = t.dataset;
-  const label = d.r ? (d.back ? `Return to ${d.back}` : 'Cancel') : t.textContent;
-  if (t.tagName === 'BUTTON' && d.r && !(armed.id === d.r && Date.now() < armed.until)) {
+  const label = d.r ? (d.back ? `Return to ${d.back}` : 'Cancel') : d.d ? 'Delivered' : t.textContent;
+  const arm = d.r || (d.d && 'd' + d.d.split('|')[0]);   // the two buttons with no undo ask twice
+  if (t.tagName === 'BUTTON' && arm && !(armed.id === arm && Date.now() < armed.until)) {
     if (writing) return;   // another tap is still saving: redrawing now would give it a second, fresh button
     const redraw = () => { if (!writing) { painted.clear(); drawLog(); drawVolunteer(); } };
-    armed = { id: d.r, until: Date.now() + 4000 }; redraw(); setTimeout(redraw, 4100); return;
+    armed = { id: arm, until: Date.now() + 4000 }; redraw(); setTimeout(redraw, 4100); return;
   }
   if (t.tagName === 'BUTTON' && (d.d || d.r || d.re || d.take || d.p || d.c)) { t.disabled = true; t.textContent = 'Saving…'; }
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? `<div class="alert good mine">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good mine" data-need="${need}">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
     await refresh();
+    $('#volMsg').scrollIntoView({ block: 'nearest' });
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
   if (t.dataset.m !== undefined && lastPlan) { const m = lastPlan.moves[+t.dataset.m]; t.disabled = true; const r = await api('claim', { volunteer: me, lot: m.lot, need: m.need, qty: m.qty }); t.textContent = r.ok ? 'Taken' : 'I\'ll take this'; t.disabled = r.ok; if (!r.ok) $('#planNote').innerHTML = `<div class="alert">Not taken: ${why(r)}. Press Plan deliveries again.</div>`; await refresh(); }
@@ -242,7 +245,7 @@ document.addEventListener('click', async (e) => {
   if (d.ack) { const [claim, need] = d.ack.split('|'); const told = JSON.parse(localStorage.getItem('rl_told') || '{}'); told[claim] = need; localStorage.setItem('rl_told', JSON.stringify(told)); painted.delete('#myRuns'); drawVolunteer(); }
   if (t.dataset.p) { const r = await api('pickup', { claim: t.dataset.p }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.c) { const r = await api('confirm', { claim: d.c }); if (!r.ok) say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
-  if (d.d) { const [claim, to] = d.d.split('|'); const r = await api('deliver', { claim, to }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
+  if (d.d) { armed = {}; const [claim, to] = d.d.split('|'); const r = await api('deliver', { claim, to }); if (r.ok) $('#volMsg').innerHTML = '<div class="alert good">Marked delivered. The shelter can now confirm it.</div>'; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.r) { armed = {}; const r = await api('release', { claim: d.r }); if (r.ok) $('#volMsg').innerHTML = ''; else say(r); await refresh(); if (t.isConnected) { t.disabled = false; t.textContent = label; } }
   if (d.re) {
     const [claim, need, from] = d.re.split('|'), load = S.claims.find((c) => c.id === claim);
@@ -332,7 +335,7 @@ $('#reset').onclick = async () => { const rb = $('#reset');
   }
   delete rb.dataset.sure; rb.disabled = true; rb.textContent = 'Resetting…';
   const done = await api('seed', {}); painted.clear();
-  if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; $('#addMsg').innerHTML = ''; $('#shareMsg').textContent = ''; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
+  if (!done.lots) { say(done); rb.disabled = false; rb.textContent = 'Reset demo data'; await refresh(); return; } $('#volMsg').innerHTML = ''; $('#moves').innerHTML = ''; $('#planNote').textContent = ''; $('#stressOut').textContent = ''; $('#needMsg').innerHTML = ''; $('#addMsg').innerHTML = ''; $('#shareMsg').textContent = ''; askedShown = false; await refresh(); rb.disabled = false; rb.textContent = 'Reset demo data'; };
 refresh(); setInterval(() => { if (!document.hidden && !busy) refresh(); }, 2000);   // a hidden tab costs nothing
 
 $('#proof').onclick = () => { $('#proof').hidden = true; };
