@@ -61,7 +61,7 @@ Resources:
       Handler: src/lambda.handler
       LoggingConfig: { LogGroup: !Ref AppLogs }
       Environment:
-        Variables: { TABLE: !Ref Table, SIGN_IN: cognito, PUBLIC_DEMO: '1', METRIC_NS: !Sub 'ReliefLedger-${AWS::StackName}' }
+        Variables: { TABLE: !Ref Table, SIGN_IN: cognito, CLIENT_ID: !Ref Client, PUBLIC_DEMO: '1', METRIC_NS: !Sub 'ReliefLedger-${AWS::StackName}' }
       Policies:
         - Version: '2012-10-17'
           Statement:

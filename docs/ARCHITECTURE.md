@@ -20,4 +20,4 @@ One table, key `pk` + `sk`. `pk` is one space: the shared demo ledger, or one vi
 - A second stack (`template-secure.yaml`): HTTP API with a Cognito JWT authorizer on every write, roles from Cognito groups, one shared ledger.
 
 ## Not built
-Sign-in for the public demo or a sign-in screen for the secure stack, push updates to open pages, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, road routing, and any AI step.
+Sign-in for the public demo, push updates to open pages, SMS or automatic WhatsApp messages (the page only opens WhatsApp with a ready message), collection points at new places, road routing, and any AI step.

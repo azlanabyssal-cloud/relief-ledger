@@ -16,7 +16,9 @@ const seeded = new Set();
 const MAX_SANDBOXES = Number(process.env.MAX_SANDBOXES_PER_DAY) || 500;
 console.log(`Relief Ledger backend: ${be.name}`);
 const asset = (name) => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
-const page = asset('index.html'), script = asset('app.js');
+const page = asset('index.html'), script = asset('app.js'), signin = asset('signin.js');
+// With sign-in on, the same script file also carries the sign-in screen and the two public ids it needs.
+const scriptFor = () => (process.env.SIGN_IN !== 'cognito' ? script : `window.RL_AUTH = ${JSON.stringify({ clientId: process.env.CLIENT_ID, endpoint: `https://cognito-idp.${process.env.AWS_REGION}.amazonaws.com/` })};\n${signin}\n${script}`);
 
 // Demo data (synthetic). Priority and location are fixed facts about each shelter, so they live here,
 // not in the database: a server restart against existing data must still know them.
@@ -127,7 +129,7 @@ async function route(method, pathname, b = {}, authHeader, identity) {
     // The copy nobody owns: a browser always sends its own sandbox id, so only a script lands here. No wiping it.
     if (open_ && !az.who && pathname === '/api/seed' && !current.getStore()) return json(403, { ok: false, error: 'the shared demo data cannot be reset from the public link' });
     if (method === 'GET' && pathname === '/') return { code: 200, type: 'text/html; charset=utf-8', body: page };
-    if (method === 'GET' && pathname === '/app.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: script };
+    if (method === 'GET' && pathname === '/app.js') return { code: 200, type: 'text/javascript; charset=utf-8', body: scriptFor() };
     if (method === 'GET' && pathname === '/api/state') return json(200, await state());
     if (method === 'GET' && pathname === '/api/plan') return json(200, await planNow());
     if (method !== 'POST') return json(404, { error: 'not found' });

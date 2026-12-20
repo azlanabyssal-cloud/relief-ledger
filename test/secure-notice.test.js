@@ -50,3 +50,14 @@ test('only a change of shelter becomes a ClaimRedirected event, and a rejected e
   assert.deepEqual(await handler({ Records: [] }, {}, () => assert.fail('callback used as sender')), { redirected: 0 });
   assert.equal(handler.length, 1);
 });
+
+test('the sign-in screen is served only by the signed-in drive', async () => {
+  const script = async () => (await handle('GET', '/app.js')).body;
+  assert.ok(!(await script()).includes('RL_AUTH ='));
+  Object.assign(process.env, { SIGN_IN: 'cognito', CLIENT_ID: 'client-1' });
+  try {
+    const out = await script();
+    assert.match(out, /^window\.RL_AUTH = \{"clientId":"client-1"/);
+    new Function(out);   // the two files joined still parse
+  } finally { delete process.env.SIGN_IN; delete process.env.CLIENT_ID; }
+});

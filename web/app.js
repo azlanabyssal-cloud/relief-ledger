@@ -60,10 +60,12 @@ let askedShown = false, armed = {}, readAt = '', S = null, lastPlan = null, plan
 // Every browser is its own volunteer, so two phones on one drive never mistake each other's loads for their own.
 const spare = localStorage.getItem('rl_spare') || 'Volunteer-' + crypto.randomUUID().slice(0, 4);
 localStorage.setItem('rl_spare', spare);
-let me = (params.get('v') || localStorage.getItem('rl_name') || spare).slice(0, 40);
+const user = window.RL_USER;   // set by the sign-in screen; the server takes the name from the token anyway
+let me = user?.name || (params.get('v') || localStorage.getItem('rl_name') || spare).slice(0, 40);
 // Names this browser has used before. A window opened with ?v= is only ever that one person.
 const usedNames = () => JSON.parse(localStorage.getItem('rl_names') || '[]');
 const isMine = (c) => c.volunteer === me || (!params.has('v') && usedNames().includes(c.volunteer));
+const mayAct = (c) => user?.role !== 'volunteer' || isMine(c);
 const isOpen = (c) => c.state === 'claimed' || c.state === 'picked';
 const STATE = { claimed: 'on the way', picked: 'picked up', delivered: 'marked delivered', released: 'cancelled' };
 const TYPE = { blanket: 'var(--blank)', jacket: 'var(--jack)' };
@@ -114,7 +116,7 @@ const wanted = () => JSON.stringify([S.lots.map((l) => l.total), S.needs.map((n)
 function drawLog() {
   const rows = [];
   const newestFirst = [...S.claims].sort((a, b) => isOpen(b) - isOpen(a) || b.expiresAt - a.expiresAt);
-  for (const c of newestFirst.slice(0, S.claims.filter(isOpen).length + 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) ? `<span class="row-act"><button data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(S.lots.find((l) => l.id === c.lotId)?.point || 'stock')}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : c.state === 'picked' ? 'Return' : 'Cancel'}</button></span>` : ''}</div>`);
+  for (const c of newestFirst.slice(0, S.claims.filter(isOpen).length + 40)) rows.push(`<div><span class="mute">${c.confirmed ? 'received by shelter' : esc(STATE[c.state] || c.state)}</span> ${esc(c.volunteer)} · ${c.qty} × ${esc(lotName(c.lotId))} → ${esc(needName(c.needId))}${isOpen(c) && mayAct(c) ? `<span class="row-act"><button data-d="${c.id}|${c.needId}">Delivered</button><button data-r="${c.id}"${c.state === 'picked' ? ` data-back="${esc(S.lots.find((l) => l.id === c.lotId)?.point || 'stock')}"` : ''}>${armed.id === c.id && Date.now() < armed.until ? 'Tap again' : c.state === 'picked' ? 'Return' : 'Cancel'}</button></span>` : ''}</div>`);
   paint('#log', rows.length ? rows.join('') : '<div class="mute">Nothing is on the way yet.</div>');
 }
 
@@ -156,7 +158,7 @@ async function load() {
     }
     S = next; readAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const la = S.lastAudit; $('#proofLine').hidden = false;
-    const whose = `<span>${S.sandboxed ? 'You have your own copy of the demo drive' : 'Shared demo: other visitors can change these numbers'}</span>`;
+    const whose = `<span>${user ? 'Signed-in drive: one shared ledger' : S.sandboxed ? 'You have your own copy of the demo drive' : 'Shared demo: other visitors can change these numbers'}</span>`;
     if (!la) paint('#proofLine', whose);
     if (la) { const m = Math.max(0, Math.round((Date.now() - la.at) / 60000));
       paint('#proofLine', whose + ` <b>Last scheduled audit</b> ${m < 1 ? 'under a minute' : m + ' min'} ago: <b class="${la.broken ? 'badc' : 'good'}">${la.ledgers} ledgers checked, ${la.broken} broken</b>`); }
@@ -236,7 +238,7 @@ function drawOffers() {
   paint('#offers', S.needs.filter(extra).map((here) => {
     const room = S.needs.filter((n) => n.id !== here.id && n.type === here.type && n.remaining > 0).map((n) => ({ id: n.id, shelter: n.shelter, left: n.remaining }));
     let surplus = extra(here);
-    const rows = S.claims.filter((c) => isOpen(c) && c.needId === here.id).sort((a, b) => a.qty - b.qty).map((c) => {
+    const rows = S.claims.filter((c) => isOpen(c) && c.needId === here.id && mayAct(c)).sort((a, b) => a.qty - b.qty).map((c) => {
       if (surplus <= 0) return '';
       const to = room.filter((o) => o.left >= c.qty).sort((a, b) => b.left - a.left)[0];
       if (!to) return `<div class="mute">No other shelter can take all ${c.qty} items right now. Cancel or return it under "Who is carrying what" to put it back in stock.</div>`;
@@ -290,7 +292,7 @@ $('#stress').onclick = async () => {
   $('#stressOut').innerHTML = `<div class="big ${r.audit.ok ? 'good' : 'badc'}">${r.won} granted · ${r.refused} refused</div><div class="mute">${r.volunteers} claims at the same time, in ${r.ms} ms on ${real ? 'DynamoDB transactions' : 'the in-memory test store, which runs calls one after another, so this is not a real race'}. ${r.audit.ok ? 'The counts add up.' : 'THE COUNTS DO NOT ADD UP'}</div>`;
   b.disabled = false; await refresh();
 };
-$('#myName').value = me;
+$('#myName').value = me; $('#myName').disabled = Boolean(user);
 $('#myName').onchange = () => {
   const typed = $('#myName').value.trim().slice(0, 40);
   localStorage.setItem('rl_names', JSON.stringify([...new Set([...usedNames(), me])].slice(-5)));
