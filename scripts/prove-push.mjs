@@ -50,7 +50,7 @@ try {
   if (!(await post('reassign', { claim, need: 'N2', from: 'N1' })).ok) throw new Error('redirect refused');
   let shown; for (let i = 0; i < 80 && !shown?.length; i++) { await sleep(250); shown = await ravi.js(`navigator.serviceWorker.getRegistration().then(r=>r.getNotifications()).then(n=>n.map(x=>x.title+' | '+x.body))`); }
   if (!shown?.length) throw new Error('no notification within 20 s');
-  console.log(`PASS  redirect to notification on the phone: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  console.log(`PASS  redirect to notification in desktop Chrome: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   console.log(`      "${shown[0]}"`);
 } catch (e) {
   console.log(`FAIL  ${e.message}`); process.exitCode = 1;

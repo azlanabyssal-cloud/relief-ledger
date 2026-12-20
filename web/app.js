@@ -140,6 +140,7 @@ function drawVolunteer() {
   }).join('') || '<div class="mute">Every shelter request is on the way or delivered.</div>';
   const first = mine.map((c) => S.needs.find((n) => n.id === c.needId)).find((n) => n && !extra(n) && (n.wanted ?? n.asked) > 0);
   const demo = first && !$('#reset').hidden ? `<div class="actions"><button data-cut="${first.id}">Demo: now the shelter needs none</button></div>` : '';
+  if (/class="alert moved"|class="badc"/.test(runs)) document.querySelector('#volMsg .mine')?.remove();   // never "it is yours" beside "go elsewhere"
   paint('#myRuns', runs + alertOffer(mine) + demo); paint('#jobs', jobs);
 }
 
@@ -215,7 +216,8 @@ $('#plan').onclick = async () => {
   const saved = r.greedy.unitKm ? (100 * (1 - r.plan.unitKm / r.greedy.unitKm)) : 0;
   $('#planNote').innerHTML = `Loads: ${r.plan.moves.length}. Total: <b class="num">${Math.round(r.plan.unitKm)}</b> item-km in a straight line (1 item carried 1 km = 1 item-km).${saved >= 0.05 ? ` ${saved.toFixed(1)}% less than a simple rule: most urgent shelter first, from its nearest collection point.` : ''}${short > 0 ? ` <b>Short by ${short}:</b> there is no matching stock.` : ''}`;
 };
-const why = (r) => esc(r.reason || r.error || 'could not save. Try again');
+// The server says why in ledger terms. To a volunteer, a covered shelter means: somebody else has it, or it asked for less.
+const why = (r) => esc(r.reason === 'shelter no longer needs that many' ? 'already covered. Another volunteer took it, or the shelter asked for fewer. You do not need to go.' : r.reason || r.error || 'could not save. Try again');
 const say = (r) => { $('#volMsg').innerHTML = `<div class="alert">Not saved: ${why(r)}</div>`; };
 document.addEventListener('click', async (e) => {
   const t = e.target;
@@ -230,7 +232,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.take) {
     const [lot, need, qty] = t.dataset.take.split('|'); 
     const r = await api('claim', { volunteer: me, lot, need, qty: +qty });
-    $('#volMsg').innerHTML = r.ok ? `<div class="alert good">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
+    $('#volMsg').innerHTML = r.ok ? `<div class="alert good mine">This load is yours. Tap Delivered after you hand it over.</div>` : `<div class="alert">Not taken: ${why(r)}</div>`;
     await refresh();
     if (t.isConnected) { t.disabled = false; t.textContent = label; }   // still here only if the screen could not be re-read
   }
