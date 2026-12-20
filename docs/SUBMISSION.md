@@ -8,7 +8,7 @@
 
 **Measured.** On the live AWS deployment, 500 simulated volunteers each asked for one blanket for a shelter that needed 50: exactly 50 got one (`docs/aws-mechanisms.txt`). In a separate local test with 200 volunteers, a check-then-save tracker promised 200 of 50 (`docs/EVIDENCE.md`). A separate check on the live deployment replayed 40 small concurrent histories (1,960 requests, 8 clients): all 40 fit a one-at-a-time order (`docs/aws-linearizability.txt`, 19 December).
 
-**Try it.** Open https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha and, in a second window of the same browser (not a private window), the same address ending `?v=Ravi`. Tap **I'll take 10** on the **Night shelter** load in both: only one is granted. Then, in the window that got it, tap **Demo: now the shelter needs none**, then **Redirect**.
+**Try it.** Open https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha and, in a second window of the same browser (not a private window), the same address ending `?v=Ravi`. Tap **I'll take 10** on the **Night shelter** load in both, within two seconds of each other: only one is granted. (If you are slower, the load simply disappears from the second window.) Then, in the window that got it, tap **Demo: now the shelter needs none**, then **Redirect**.
 
 **What it does.** Shows the stock at each collection point, what each shelter asks for, and who is carrying what. When a shelter cuts its request, the page shows which loads are now extra and redirects a whole load to a shelter that still needs it. When there is only enough for one of two volunteers, one gets it and the other is told why. A delivery aimed at a shelter the load no longer goes to is refused.
 

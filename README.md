@@ -16,7 +16,7 @@ Built for Winter Hacks 2026 (the "Blanket Run" brief).
 
 ## Try it in 90 seconds (nothing to install)
 1. Open [the live demo](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Asha) and, in a second window of the same browser, [the same page as Ravi](https://6k4aiiipulh3jcowa563lsy6nu0qgqfm.lambda-url.ap-southeast-2.on.aws/?v=Ravi).
-2. In one window, tap **I'll take 10** on the Night shelter load. In the other, tap it too: the second is told "Not taken".
+2. In one window, tap **I'll take 10** on the Night shelter load. In the other, tap it too **within two seconds**: the second is told "Not taken". If you are slower, the load has already left the second window's list (the page re-reads every two seconds), which is the same rule at work.
 3. Where the load is listed, tap **Demo: now the shelter needs none**, then **Redirect to …**. The other window shows the change within about two seconds.
 
 ## What the brief asks for, and where it is
