@@ -55,6 +55,8 @@ Scaling and roadmap: see [SCALING.md](docs/SCALING.md). Edge cases: [EDGE_CASES.
 
 **Reset is safe under load:** it writes a complete new copy of the data and moves one pointer to it, so a claim in flight can never mix with fresh stock (`test/reset-race.test.js`).
 
+A separate check on the live deployment replayed 40 small concurrent histories (1,960 requests, 8 clients): all 40 fit a one-at-a-time order ([aws-linearizability.txt](docs/aws-linearizability.txt)`, 19 December).
+
 ## Run it locally
 1. `npm install`
 2. `node src/server.js`, then open http://localhost:3000. This runs the same rules on an in-memory store and needs nothing else. For real DynamoDB transactions, first run `docker run -d -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory`, then start with `DDB_ENDPOINT=http://localhost:8000 node src/server.js`.
@@ -72,7 +74,7 @@ On the in-memory store the page says so, and its "race" is not a true race becau
 
 **Redirect notices.** The table's change stream feeds a Lambda that publishes a `ClaimRedirected` event to EventBridge; a rule puts it on an SQS queue. The request path does not know it exists. A real one, read back from the queue: [aws-notice.txt](docs/aws-notice.txt). Nothing texts the volunteer yet; a sender would subscribe to that event.
 
-**Signed-in drive.** [template-secure.yaml](template-secure.yaml) runs the same code as a real drive would: API Gateway checks a Cognito token before any write reaches the app, and the volunteer or coordinator role comes from the Cognito group. It is deployed as a second stack; writes with no token or a forged one get `401` ([aws-signin.txt](docs/aws-signin.txt)). The role rules are covered by tests and were exercised on the deployed function ([aws-roles-direct.txt](docs/aws-roles-direct.txt), invoked directly, not through a real sign-in). There is no sign-in screen in the page yet; people are added with `sh scripts/add-user.sh <name> <role>`.
+**Signed-in drive.** [template-secure.yaml](template-secure.yaml) runs the same code as a real drive would: API Gateway checks a Cognito token before any write reaches the app, and the volunteer or coordinator role comes from the Cognito group. It is deployed as a second stack; writes with no token or a forged one get `401` ([aws-signin.txt](docs/aws-signin.txt)). The role rules are covered by tests and were exercised on the deployed function ([aws-roles-direct.txt](docs/aws-roles-direct.txt), invoked directly, not through a real sign-in). There is no sign-in screen in the page yet; [how to deploy it and add people](docs/DEPLOY.md#signed-in-stack).
 
 ## Feasibility
 - **Cost of one drive, estimated not measured:** 20 phones open for 4 hours, refreshing every 2 s, is 144,000 page reads: about US$0.75 of DynamoDB reads, US$0.15 of Lambda and US$0.08 of logs, so **about US$1**. Plus four alarms (US$0.40 a month) and custom metrics. List prices for Sydney as looked up on 19 December; assumes 100 ms per request at 512 MB and a short claim list (long lists cost more, because every claim is re-read). Push updates instead of polling are the first saving.

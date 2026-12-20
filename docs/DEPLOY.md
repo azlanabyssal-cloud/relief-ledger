@@ -14,3 +14,11 @@ It validates the template, builds, deploys (Lambda, Function URL, DynamoDB table
 
 ## Verified, and not
 Deployed and load-checked on AWS on 19 December (`docs/aws-loadtest.txt` from a laptop, `docs/aws-cloudload.txt` from inside the region). Not measured: the real bill, and real users.
+
+## Signed-in stack
+```
+sam build -t template-secure.yaml && sam deploy --stack-name relief-ledger-secure --region ap-southeast-2 --resolve-s3 --capabilities CAPABILITY_IAM
+sh scripts/add-user.sh ravi coordinator
+aws cognito-idp initiate-auth --region ap-southeast-2 --auth-flow USER_PASSWORD_AUTH --client-id <ClientId output> --auth-parameters USERNAME=ravi,PASSWORD=<password>
+```
+Send the **AccessToken** (not the IdToken) as `Authorization: Bearer <token>`: the app reads the `username` claim, which the ID token does not carry. Remove with `sam delete --stack-name relief-ledger-secure`; its table is retained.

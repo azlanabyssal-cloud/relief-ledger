@@ -3,9 +3,14 @@ Transform: AWS::Serverless-2016-10-31
 Description: Relief Ledger - the signed-in drive. API Gateway checks a Cognito token before any write reaches the app.
 
 # The public demo (template.yaml) stays open so anyone can try it. This is the same code as a real drive would
-# run it: one shared ledger, reads open, every write behind a Cognito JWT authorizer, roles from Cognito groups.
+# run it: one shared ledger, every API call behind a Cognito JWT authorizer, roles from Cognito groups.
 Globals:
   Function: { Runtime: nodejs22.x, Timeout: 20, MemorySize: 512, Tracing: Active }
+
+Parameters:
+  AlertEmail: { Type: String, Default: '' }
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
 
 Resources:
   Table:
@@ -54,6 +59,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src/lambda.handler
+      LoggingConfig: { LogGroup: !Ref AppLogs }
       Environment:
         Variables: { TABLE: !Ref Table, SIGN_IN: cognito, PUBLIC_DEMO: '1', METRIC_NS: !Sub 'ReliefLedger-${AWS::StackName}' }
       Policies:
@@ -64,6 +70,7 @@ Resources:
               Resource: !GetAtt Table.Arn
       Events:
         Read: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: '/{proxy+}' } }
+        ReadApi: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: '/api/{proxy+}', Auth: { Authorizer: CognitoJwt } } }   # claims carry names
         Page: { Type: HttpApi, Properties: { ApiId: !Ref Api, Method: GET, Path: / } }
         Write:
           Type: HttpApi
@@ -90,6 +97,47 @@ Resources:
   AuditLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-audit', RetentionInDays: 14 }
+
+  AppLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-app', RetentionInDays: 14 }
+
+  Alerts:
+    Type: AWS::SNS::Topic
+
+  AlertByEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties: { TopicArn: !Ref Alerts, Protocol: email, Endpoint: !Ref AlertEmail }
+
+  # The app answers its own failures with a 500, which Lambda does not count as a function error.
+  ServerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Requests are being answered with a server error.
+      AlarmActions: [!Ref Alerts]
+      Namespace: !Sub ReliefLedger-${AWS::StackName}
+      MetricName: Errors5xx
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  AuditFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The ledger no longer reconciles (on hand + in transit + delivered != total donated). Treat as an incident.
+      AlarmActions: [!Ref Alerts]
+      Namespace: !Sub ReliefLedger-${AWS::StackName}
+      MetricName: AuditFailures
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching   # a silent audit job is also a failure
 
 Outputs:
   Url:
